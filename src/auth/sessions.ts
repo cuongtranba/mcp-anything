@@ -5,6 +5,7 @@ import { McpaError } from "../errors.ts";
 import type { Manifest } from "../manifest/schema.ts";
 import type { Paths } from "../paths.ts";
 import { runAuthCheck } from "./check.ts";
+import { readBrowserCookies, setSessionCookies } from "./import.ts";
 
 export type SiteStatus = "active" | "expired" | "challenged";
 
@@ -108,17 +109,8 @@ export class Sessions {
           }));
           if (check.ok) {
             const ua = await this.browser.evaluate<string>(session, "navigator.userAgent");
-            await this.saveState(id, session);
-            await this.browser.close(this.runtimeSession(id));
-            this.started.delete(id);
-            return this.updateProfile(id, {
-              userAgent: ua.replace("HeadlessChrome", "Chrome"),
-              account: check.account,
-              loggedInAt: new Date().toISOString(),
-              status: "active",
-              statusReason: undefined,
-              statusAt: new Date().toISOString(),
-            });
+            // Awaited here so the finally below cannot close the session mid-save.
+            return await this.adoptLogin(id, session, ua, check.account);
           }
         }
         await Bun.sleep(o.pollMs ?? 2000);
@@ -127,6 +119,59 @@ export class Sessions {
     } finally {
       await this.browser.close(session);
     }
+  }
+
+  /**
+   * Log in with the cookies of a browser the user is already signed in to (Dia, Chrome, or any
+   * Chromium with remote debugging on). Only the site's own cookies are read, in memory, and they
+   * end up only in the encrypted state.
+   */
+  async importLogin(m: Manifest, from: string): Promise<SiteProfile> {
+    if (!m.auth)
+      throw new McpaError("NOT_FOUND", `${m.site.id} has no auth section; it needs no login`);
+    const hosts = [...m.site.origins, m.auth.loginUrl].map((u) => new URL(u).hostname);
+    const { cookies, userAgent } = await readBrowserCookies(from, hosts);
+    const id = m.site.id;
+    const session = this.loginSession(id);
+    await this.browser.close(session);
+    this.browser.setLaunch(session, { headed: false, args: STEALTH_ARGS, userAgent });
+    try {
+      await this.browser.cmd(session, ["open", "about:blank"]);
+      await setSessionCookies(this.browser, session, cookies);
+      await this.browser.cmd(session, ["open", m.site.startUrl]);
+      const check = await runAuthCheck(this.browser, session, m).catch(() => ({
+        ok: false,
+        account: undefined,
+      }));
+      if (!check.ok)
+        throw new McpaError(
+          "LOGIN_REQUIRED",
+          `the ${m.site.name} cookies from ${from} are not logged in; log in there and retry`,
+        );
+      return await this.adoptLogin(id, session, userAgent, check.account);
+    } finally {
+      await this.browser.close(session);
+    }
+  }
+
+  /** Keep a logged-in session's cookies as the site's encrypted state and restart the runtime on them. */
+  async adoptLogin(
+    id: string,
+    session: string,
+    ua: string,
+    account: Record<string, unknown> | undefined,
+  ): Promise<SiteProfile> {
+    await this.saveState(id, session);
+    await this.browser.close(this.runtimeSession(id));
+    this.started.delete(id);
+    return this.updateProfile(id, {
+      userAgent: ua.replace("HeadlessChrome", "Chrome"),
+      account,
+      loggedInAt: new Date().toISOString(),
+      status: "active",
+      statusReason: undefined,
+      statusAt: new Date().toISOString(),
+    });
   }
 
   /** Make sure the headless runtime session is running with saved state and on a site origin. */

@@ -17,7 +17,7 @@ You are the brain. mcp-anything drives the browser, records traffic and runs too
 ## The loop
 
 1. **Agree on goals.** List the tools the user wants (for example: search posts, read a post with comments, comment, delete a comment). Keep each tool small and single-purpose.
-2. **Log in.** If the site needs an account, call `builder_probe_start` with `headed: true` and ask the user to log in in the window that opens, *before* you explore. That way the login itself is never recorded.
+2. **Log in.** If the site needs an account, call `builder_probe_start` with `headed: true` and ask the user to log in in the window that opens. Wait until they say they are done before your first `builder_act`: a headed probe starts recording at that first action, so the login itself is never recorded.
 3. **Probe each goal twice.** With `builder_act`, perform every flow as a user would, twice with different inputs (two searches, two posts). Use refs from the latest snapshot (`{"ref":"@e3"}`) while exploring.
 4. **Read the catalogue.** `builder_probe_stop` (with `saveLogin: true` if the user logged in during the probe) returns endpoints grouped into templates, with:
    - `inputs`: parameters that carried what you typed, which become tool inputs,

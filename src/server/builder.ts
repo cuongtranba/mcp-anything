@@ -9,7 +9,7 @@ import { fail, objectSchema, ok, requireString, type ToolDef } from "./tooldef.t
 
 const LOCATOR = {
   description:
-    'Element to act on: {"ref":"@e3"} from the last snapshot, or a durable locator such as {"role":"button","name":"Search"}, {"label":"Email"}, {"placeholder":"Search"}, {"text":"Next"}, {"testid":"x"} or {"css":"form input"}.',
+    'Element to act on: {"ref":"@e3"} from the last snapshot, or a durable locator such as {"role":"button","name":"Search"} (add "exact":true when another element\'s name contains this one), {"label":"Email"}, {"placeholder":"Search"}, {"text":"Next"}, {"testid":"x"} or {"css":"form input"}.',
   type: "object",
 };
 
@@ -90,7 +90,7 @@ export function builderTools(d: BuilderDeps): ToolDef[] {
   return [
     {
       name: "builder_probe_start",
-      description: `Start probing a website: opens a browser (headed: true lets the user log in by hand), records all network traffic, and returns an interactive snapshot plus any WebMCP tools the page exposes. Log in before exploring so credentials are not recorded. ${UNTRUSTED}`,
+      description: `Start probing a website: opens a browser (headed: true lets the user log in by hand), records all network traffic, and returns an interactive snapshot plus any WebMCP tools the page exposes. With headed: true, recording starts at the first builder_act, so let the user log in first; or pass importFrom to reuse the login of a browser they are already signed in to. ${UNTRUSTED}`,
       inputSchema: objectSchema(
         {
           site: {
@@ -108,6 +108,11 @@ export function builderTools(d: BuilderDeps): ToolDef[] {
             type: "boolean",
             description: "Show the window so the user can log in or watch",
           },
+          importFrom: {
+            type: "string",
+            description:
+              'Use the site\'s cookies from a browser the user is already signed in to, instead of a login window: "dia", "chrome", a remote-debugging port or a ws:// DevTools URL. Only the site\'s own cookies are read, and they are saved only encrypted.',
+          },
         },
         ["site", "url"],
       ),
@@ -120,6 +125,7 @@ export function builderTools(d: BuilderDeps): ToolDef[] {
               url: requireString(args, "url"),
               origins: args.origins as string[] | undefined,
               headed: args.headed as boolean | undefined,
+              importFrom: args.importFrom as string | undefined,
             }),
           );
         } catch (e) {

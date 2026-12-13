@@ -35,6 +35,13 @@ export async function runAuthCheck(
     return { ok: true, account };
   }
   if (check.url) await browser.cmd(session, ["open", check.url]);
-  const ok = await browser.evaluate(session, `(async () => { ${check.js} })()`);
-  return { ok: nonEmpty(ok) };
+  const v = await browser.evaluate(session, `(async () => { ${check.js} })()`);
+  // An object result is both the verdict and the account (its string fields).
+  if (v && typeof v === "object" && !Array.isArray(v)) {
+    const account = Object.fromEntries(
+      Object.entries(v).filter(([, x]) => typeof x === "string" && x !== ""),
+    );
+    return Object.keys(account).length ? { ok: true, account } : { ok: false };
+  }
+  return { ok: nonEmpty(v) };
 }

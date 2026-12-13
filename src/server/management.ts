@@ -121,13 +121,26 @@ export function managementTools(
     {
       name: "mcpa_login",
       description:
-        "Open a visible browser window on the user's screen at the site's login page and wait (up to 10 minutes) until they have logged in. Also use it to clear a security challenge. The saved session is encrypted.",
-      inputSchema: siteArg,
+        "Open a visible browser window on the user's screen at the site's login page and wait (up to 10 minutes) until they have logged in. Also use it to clear a security challenge. With importFrom, reuse the login of a browser the user is already signed in to instead. The saved session is encrypted.",
+      inputSchema: objectSchema(
+        {
+          site: { type: "string", description: "Site id, as listed by mcpa_sites" },
+          importFrom: {
+            type: "string",
+            description:
+              'Use the site\'s cookies from a browser the user is already signed in to, instead of a login window: "dia", "chrome", a remote-debugging port or a ws:// DevTools URL. Only the site\'s own cookies are read, and they are saved only encrypted.',
+          },
+        },
+        ["site"],
+      ),
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
       async run(args) {
         try {
           const s = site(args);
-          const profile = await rt.sessions.login(s.manifest, { headed: true });
+          const profile =
+            typeof args.importFrom === "string" && args.importFrom
+              ? await rt.sessions.importLogin(s.manifest, args.importFrom)
+              : await rt.sessions.login(s.manifest, { headed: true });
           rt.executor.resetSite(s.manifest.site.id);
           return ok({
             site: s.manifest.site.id,

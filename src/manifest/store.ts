@@ -5,11 +5,10 @@ import { hashJson } from "../util/hash.ts";
 import type { Manifest } from "./schema.ts";
 import { type Issue, validateManifest } from "./validate.ts";
 
-export const BUNDLED_SITES_DIR = new URL("../../sites", import.meta.url).pathname;
-
 export interface LoadedSite {
   manifest: Manifest;
-  source: "bundled" | "user";
+  /** "package": the manifest.json of a site package (trusted, like the package's own code). */
+  source: "package" | "user";
   path: string;
   /** sha256 of the manifest as written (key-order independent). */
   hash: string;
@@ -21,53 +20,57 @@ export interface BrokenSite {
   issues: Issue[];
 }
 
-/** Loads bundled and user manifests; a user manifest overrides a bundled one with the same id. */
+/**
+ * Loads the manifests one server serves. With a site directory (a site package, or a site repo
+ * being built), that directory's manifest.json is the only site. Without one, the user manifests in
+ * ~/.mcp-anything/sites are loaded and served once trusted.
+ */
 export class ManifestStore {
   sites: LoadedSite[] = [];
   broken: BrokenSite[] = [];
 
   constructor(
     private readonly p: Paths,
-    private readonly bundledDir: string = BUNDLED_SITES_DIR,
+    private readonly siteDir?: string,
   ) {}
 
   async load(): Promise<this> {
     const trust = await this.trustMap();
-    const byId = new Map<string, LoadedSite>();
+    const files = this.siteDir
+      ? [join(this.siteDir, "manifest.json")]
+      : await manifestFiles(this.p.sites);
+    const source = this.siteDir ? "package" : "user";
+    this.sites = [];
     this.broken = [];
-    for (const [dir, source] of [
-      [this.bundledDir, "bundled"],
-      [this.p.sites, "user"],
-    ] as const) {
-      for (const file of await manifestFiles(dir)) {
-        let raw: unknown;
-        try {
-          raw = await Bun.file(file).json();
-        } catch (e) {
-          this.broken.push({
-            path: file,
-            issues: [{ path: "", code: "json", message: (e as Error).message }],
-          });
-          continue;
-        }
-        const r = validateManifest(raw);
-        if (!r.ok) {
-          this.broken.push({ path: file, issues: r.issues });
-          continue;
-        }
-        const hash = hashJson(raw);
-        byId.set(r.manifest.site.id, {
-          manifest: r.manifest,
-          source,
+    for (const file of files) {
+      const f = Bun.file(file);
+      // A freshly scaffolded site package has no manifest until builder_write.
+      if (this.siteDir && !(await f.exists())) continue;
+      let raw: unknown;
+      try {
+        raw = await f.json();
+      } catch (e) {
+        this.broken.push({
           path: file,
-          hash,
-          trusted: source === "bundled" || trust[r.manifest.site.id] === hash,
+          issues: [{ path: "", code: "json", message: (e as Error).message }],
         });
+        continue;
       }
+      const r = validateManifest(raw);
+      if (!r.ok) {
+        this.broken.push({ path: file, issues: r.issues });
+        continue;
+      }
+      const hash = hashJson(raw);
+      this.sites.push({
+        manifest: r.manifest,
+        source,
+        path: file,
+        hash,
+        trusted: source === "package" || trust[r.manifest.site.id] === hash,
+      });
     }
-    this.sites = [...byId.values()].sort((a, b) =>
-      a.manifest.site.id.localeCompare(b.manifest.site.id),
-    );
+    this.sites.sort((a, b) => a.manifest.site.id.localeCompare(b.manifest.site.id));
     return this;
   }
 
@@ -85,8 +88,22 @@ export class ManifestStore {
     site.trusted = true;
   }
 
-  /** Write a user manifest (already validated) and trust it. */
+  /**
+   * Write a manifest (already validated): into the site directory when there is one, otherwise to
+   * ~/.mcp-anything/sites/<id>/ and trusted.
+   */
   async write(raw: unknown, siteId: string): Promise<string> {
+    if (this.siteDir) {
+      const other = this.sites.find((s) => s.manifest.site.id !== siteId);
+      if (other)
+        throw new Error(
+          `${this.siteDir} is the site package for "${other.manifest.site.id}"; it cannot hold "${siteId}"`,
+        );
+      const file = join(this.siteDir, "manifest.json");
+      await Bun.write(file, `${JSON.stringify(raw, null, 2)}\n`);
+      await this.load();
+      return file;
+    }
     const dir = join(this.p.sites, siteId);
     await mkdir(dir, { recursive: true, mode: 0o700 });
     const file = join(dir, "manifest.json");

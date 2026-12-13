@@ -11,7 +11,7 @@
       "src/**",
       "test/**",
       "scripts/**",
-      "sites/**",
+      "template/**",
       "schema/**",
       "*.json",
       "!**/node_modules"

@@ -1,0 +1,3 @@
+[test]
+# template/ holds the test of generated site packages, not tests of this repo.
+root = "test"

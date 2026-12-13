@@ -24,7 +24,8 @@ export interface Runtime {
 
 export interface RuntimeOptions {
   home?: string;
-  bundledDir?: string;
+  /** Serve the manifest.json of this site package instead of ~/.mcp-anything/sites. */
+  siteDir?: string;
   executor?: ExecutorOptions;
   /** Browser session-name prefix (default "mcpa"). */
   sessionPrefix?: string;
@@ -44,7 +45,7 @@ export async function createRuntime(o: RuntimeOptions = {}): Promise<Runtime> {
     ...(process.env.MCPA_AGENT_BROWSER_BIN ? { bin: process.env.MCPA_AGENT_BROWSER_BIN } : {}),
   });
   const sessions = new Sessions(browser, paths, o.sessionPrefix);
-  const store = await new ManifestStore(paths, o.bundledDir).load();
+  const store = await new ManifestStore(paths, o.siteDir).load();
   return {
     paths,
     browser,

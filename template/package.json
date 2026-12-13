@@ -1,0 +1,30 @@
+{
+  "name": "%%package%%",
+  "version": "0.1.0",
+  "description": "MCP server for %%host%%, built with mcp-anything. It works through your own logged-in browser session.",
+  "type": "module",
+  "bin": {
+    "%%bin%%": "bin/serve.ts"
+  },
+  "files": [
+    "bin",
+    "manifest.json",
+    "README.md"
+  ],
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "mcp-anything",
+    "%%id%%"
+  ],
+  "engines": {
+    "bun": ">=1.4.0"
+  },
+  "scripts": {
+    "check": "bun test",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "%%corePackage%%": "^%%coreVersion%%"
+  }
+}

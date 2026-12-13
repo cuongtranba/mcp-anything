@@ -1,7 +1,7 @@
 {
   "name": "@cuongtran001/mcp-anything",
-  "version": "0.1.0",
-  "description": "Build your own MCP server for any website through your own logged-in browser session (agent-browser).",
+  "version": "0.2.0",
+  "description": "Turn any website into your own MCP server through your own logged-in browser session (agent-browser): the engine, CLI and builder behind mcp-anything site packages.",
   "license": "Apache-2.0",
   "type": "module",
   "repository": {
@@ -27,7 +27,7 @@
   },
   "files": [
     "src",
-    "sites",
+    "template",
     "skill",
     "schema",
     "README.md",

@@ -7,23 +7,43 @@ import { runEvals } from "./evals/runner.ts";
 import {
   CLIENTS,
   type ClientId,
+  CORE_ENTRY,
   configPathFor,
   installClaudeCode,
   installSkill,
   mergeConfig,
   printConfig,
+  type ServerEntry,
 } from "./install.ts";
 import { ManifestStore } from "./manifest/store.ts";
 import { defaultHome, ensureHome, pathsFor } from "./paths.ts";
 import { createRuntime } from "./runtime.ts";
+import { scaffoldCmd } from "./scaffold.ts";
 import { serve } from "./server/server.ts";
 import { VERSION } from "./version.ts";
+
+/**
+ * The CLI of a site package (e.g. mcp-reddit, through runSite): every command applies to the
+ * package's one site, whose manifest.json lives in dir.
+ */
+export interface SiteScope {
+  dir: string;
+  packageName: string;
+  /** The package's command name, also its MCP server name. */
+  bin: string;
+  version: string;
+  /** The id in manifest.json; undefined until the builder writes the manifest. */
+  siteId?: string;
+}
 
 const USAGE = `mcp-anything ${VERSION}
 
 Usage: mcp-anything <command> [options]
 
 Commands:
+  <url> [--agent claude|codex|none] [--goals "…"] [--id <site>] [--name <package>] [--dir <dir>] [--no-install]
+                                 Start an MCP server for a website: create its site package
+                                 (./mcp-<site>) from the template and open your agent there to build it
   install --client claude-code|claude-desktop|cursor|print [--skill]
                                  Add mcp-anything to an MCP client (--skill also installs the
                                  builder skill for Claude Code)
@@ -42,6 +62,37 @@ Commands:
   --version, -v                  Print the version
   --help, -h                     Show this help
 `;
+
+const siteUsage = (s: SiteScope) => `${s.bin} ${s.version} (mcp-anything ${VERSION})
+
+Usage: ${s.bin} <command> [options]
+
+Commands:
+  serve [--all] [--builder] [--debug]
+                                 Run the MCP server on stdio (--builder adds the builder tools)
+  install --client claude-code|claude-desktop|cursor|print
+                                 Add ${s.bin} to an MCP client
+  login [--from dia|chrome|<port>|<ws-url>] [--yes]
+                                 Log in in a browser window, or reuse the login of a browser you
+                                 are signed in to (encrypted session)
+  logout                         Delete the saved session
+  sites                          Show login state and tool status
+  eval [--tools a,b] [--writes] [--drift]
+                                 Prove the tools work and update their status
+  report [<id>] [--dry-run]      List bug reports, or preview one and file it after you confirm
+  doctor                         Check agent-browser, Chrome, the keychain and saved state
+  --version, -v                  Print the version
+  --help, -h                     Show this help
+`;
+
+/** The site a command applies to: the package's own site, or the first positional argument. */
+function siteArg(argv: string[], valueFlags: string[], scope?: SiteScope): string | undefined {
+  if (scope) return scope.siteId;
+  return argv.find((a, i) => !a.startsWith("-") && !valueFlags.includes(argv[i - 1] ?? ""));
+}
+
+const runtimeFor = (scope?: SiteScope) =>
+  createRuntime({ sessionPrefix: "mcpa-cli", ...(scope ? { siteDir: scope.dir } : {}) });
 
 function flag(argv: string[], name: string): boolean {
   return argv.includes(name);
@@ -101,13 +152,17 @@ function option(argv: string[], name: string): string | undefined {
   return i >= 0 ? argv[i + 1] : undefined;
 }
 
-async function evalCmd(argv: string[]): Promise<number> {
-  const id = argv.find((a, i) => !a.startsWith("-") && argv[i - 1] !== "--tools");
+async function evalCmd(argv: string[], scope?: SiteScope): Promise<number> {
+  const id = siteArg(argv, ["--tools"], scope);
   if (!id) {
-    console.error("Usage: mcp-anything eval <site> [--tools a,b] [--writes] [--drift]");
+    console.error(
+      scope
+        ? `${scope.dir} has no manifest.json yet; build it first`
+        : "Usage: mcp-anything eval <site> [--tools a,b] [--writes] [--drift]",
+    );
     return 2;
   }
-  const rt = await createRuntime({ sessionPrefix: "mcpa-cli" });
+  const rt = await runtimeFor(scope);
   try {
     const site = rt.store.get(id);
     if (!site) {
@@ -142,9 +197,9 @@ async function evalCmd(argv: string[]): Promise<number> {
   }
 }
 
-async function reportCmd(argv: string[]): Promise<number> {
+async function reportCmd(argv: string[], scope?: SiteScope): Promise<number> {
   const id = argv.find((a) => !a.startsWith("-"));
-  const rt = await createRuntime({ sessionPrefix: "mcpa-cli" });
+  const rt = await runtimeFor(scope);
   try {
     if (!id) {
       const recs = await rt.reports.list();
@@ -197,25 +252,35 @@ Google and Reddit all restrict automated access) and can get your account restri
 mcp-anything acts as you, at human speed, and stops at the first security challenge. You are
 responsible for how you use it.`;
 
-async function install(argv: string[]): Promise<number> {
+async function install(argv: string[], scope?: SiteScope): Promise<number> {
   const client = option(argv, "--client") as ClientId | undefined;
+  const bin = scope?.bin ?? "mcp-anything";
   if (!client || !CLIENTS.includes(client)) {
-    console.error(`Usage: mcp-anything install --client ${CLIENTS.join("|")} [--skill]`);
+    console.error(
+      `Usage: ${bin} install --client ${CLIENTS.join("|")}${scope ? "" : " [--skill]"}`,
+    );
     return 2;
   }
+  if (scope && flag(argv, "--skill")) {
+    console.error("The builder skill comes with mcp-anything: mcp-anything install --skill");
+    return 2;
+  }
+  const entry: ServerEntry = scope
+    ? { name: scope.bin, command: "bunx", args: [scope.packageName, "serve"] }
+    : CORE_ENTRY;
   console.log(`${NOTICE}\n`);
   try {
     if (client === "print") {
-      console.log(`Add this to your MCP client's configuration:\n\n${printConfig()}`);
+      console.log(`Add this to your MCP client's configuration:\n\n${printConfig(entry)}`);
     } else {
       const r =
         client === "claude-code"
-          ? await installClaudeCode()
-          : await mergeConfig(configPathFor(client));
+          ? await installClaudeCode(entry)
+          : await mergeConfig(configPathFor(client), entry);
       console.log(r.message);
     }
     if (flag(argv, "--skill")) console.log((await installSkill()).message);
-    console.log("\nNext: mcp-anything doctor, then restart the client.");
+    console.log(`\nNext: ${bin} doctor, then restart the client.`);
     return 0;
   } catch (e) {
     console.error(e instanceof Error ? e.message : String(e));
@@ -223,13 +288,21 @@ async function install(argv: string[]): Promise<number> {
   }
 }
 
-async function siteCmd(argv: string[], what: "login" | "logout"): Promise<number> {
-  const id = argv.find((a, i) => !a.startsWith("-") && argv[i - 1] !== "--from");
+async function siteCmd(
+  argv: string[],
+  what: "login" | "logout",
+  scope?: SiteScope,
+): Promise<number> {
+  const id = siteArg(argv, ["--from"], scope);
   if (!id) {
-    console.error(`Usage: mcp-anything ${what} <site>`);
+    console.error(
+      scope
+        ? `${scope.dir} has no manifest.json yet; build it first`
+        : `Usage: mcp-anything ${what} <site>`,
+    );
     return 2;
   }
-  const rt = await createRuntime({ sessionPrefix: "mcpa-cli" });
+  const rt = await runtimeFor(scope);
   try {
     const site = rt.store.get(id);
     if (!site) {
@@ -280,8 +353,8 @@ async function siteCmd(argv: string[], what: "login" | "logout"): Promise<number
   }
 }
 
-async function sites(): Promise<number> {
-  const rt = await createRuntime({ sessionPrefix: "mcpa-cli" });
+async function sites(scope?: SiteScope): Promise<number> {
+  const rt = await runtimeFor(scope);
   for (const s of rt.store.sites) {
     const id = s.manifest.site.id;
     const records = await rt.status.read(id, s.hash);
@@ -300,10 +373,14 @@ async function sites(): Promise<number> {
   return 0;
 }
 
-async function doctor(): Promise<number> {
+async function doctor(scope?: SiteScope): Promise<number> {
   const p = pathsFor(defaultHome());
   await ensureHome(p);
-  const checks = await runDoctor(p, process.env.MCPA_AGENT_BROWSER_BIN || "agent-browser");
+  const checks = await runDoctor(
+    p,
+    process.env.MCPA_AGENT_BROWSER_BIN || "agent-browser",
+    scope?.dir,
+  );
   for (const c of checks)
     console.log(
       `${c.level === "ok" ? "ok  " : c.level === "warn" ? "warn" : "FAIL"} ${c.name.padEnd(13)} ${c.detail}`,
@@ -317,43 +394,50 @@ async function doctor(): Promise<number> {
   return failed ? 1 : 0;
 }
 
-export async function main(argv: string[]): Promise<number> {
+export async function main(argv: string[], scope?: SiteScope): Promise<number> {
   const [command, ...rest] = argv;
+  if (!scope && command && /^https?:\/\//i.test(command)) return scaffoldCmd(command, rest);
   switch (command) {
     case "--version":
     case "-v":
-      console.log(VERSION);
+      console.log(scope ? `${scope.version} (mcp-anything ${VERSION})` : VERSION);
       return 0;
     case undefined:
     case "--help":
     case "-h":
-      console.log(USAGE);
+      console.log(scope ? siteUsage(scope) : USAGE);
       return 0;
     case "serve":
       await serve({
         all: flag(rest, "--all"),
-        builder: !flag(rest, "--no-builder"),
+        // A site package serves its tools to end users; the builder is for building it.
+        builder: scope ? flag(rest, "--builder") : !flag(rest, "--no-builder"),
         debug: flag(rest, "--debug"),
+        ...(scope ? { siteDir: scope.dir, name: scope.bin, sessionPrefix: "mcpa-pkg" } : {}),
       });
       return -1;
     case "install":
-      return install(rest);
+      return install(rest, scope);
     case "login":
-      return siteCmd(rest, "login");
+      return siteCmd(rest, "login", scope);
     case "logout":
-      return siteCmd(rest, "logout");
+      return siteCmd(rest, "logout", scope);
     case "sites":
-      return sites();
+      return sites(scope);
     case "doctor":
-      return doctor();
+      return doctor(scope);
     case "trust":
+      if (scope) {
+        console.error(`${scope.bin} needs no trust step: its manifest comes with the package.`);
+        return 2;
+      }
       return trust(rest);
     case "eval":
-      return evalCmd(rest);
+      return evalCmd(rest, scope);
     case "report":
-      return reportCmd(rest);
+      return reportCmd(rest, scope);
     default:
-      console.error(`Unknown command: ${command}\n\n${USAGE}`);
+      console.error(`Unknown command: ${command}\n\n${scope ? siteUsage(scope) : USAGE}`);
       return 2;
   }
 }

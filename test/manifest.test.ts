@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { readdir } from "node:fs/promises";
 import { renderRequest, select, validateManifest } from "../src/index.ts";
 import { clone, fixtureManifest } from "./helpers.ts";
 
@@ -17,20 +16,6 @@ async function issuesAfter(
 }
 
 describe("validateManifest", () => {
-  test("every bundled site manifest is valid", async () => {
-    const dir = new URL("../sites/", import.meta.url);
-    const ids = (await readdir(dir, { withFileTypes: true })).filter((e) => e.isDirectory());
-    expect(ids.length).toBeGreaterThan(0);
-    for (const e of ids) {
-      const m = await Bun.file(new URL(`${e.name}/manifest.json`, dir)).json();
-      expect({ site: e.name, issues: validateManifest(m).issues }).toEqual({
-        site: e.name,
-        issues: [],
-      });
-      expect(m.site.id).toBe(e.name);
-    }
-  });
-
   test("accepts the fixture manifest and applies defaults", async () => {
     const r = validateManifest(await fixtureManifest());
     expect(r.issues).toEqual([]);

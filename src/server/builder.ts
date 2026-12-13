@@ -347,7 +347,7 @@ export function builderTools(d: BuilderDeps): ToolDef[] {
     {
       name: "builder_write",
       description:
-        "Validate and save a site manifest to ~/.mcp-anything/sites/<id>/manifest.json, show the diff against the previous version (bumping the patch version when content changed), and trust it. Show the diff to the user. New and changed tools start unverified: run builder_eval next.",
+        "Validate and save a site manifest (to manifest.json of the site package this server runs from, otherwise to ~/.mcp-anything/sites/<id>/manifest.json), show the diff against the previous version (bumping the patch version when content changed), and trust it. Show the diff to the user. New and changed tools start unverified: run builder_eval next.",
       inputSchema: objectSchema({ manifest: { type: "object" } }, ["manifest"]),
       annotations: {
         readOnlyHint: false,
@@ -365,7 +365,7 @@ export function builderTools(d: BuilderDeps): ToolDef[] {
           if (!r.ok) return ok({ written: false, issues: r.issues });
           const existing = rt.store.get(id);
           let diff = "(new manifest)";
-          if (existing?.source === "user") {
+          if (existing) {
             const before = await Bun.file(existing.path).text();
             const prev = (JSON.parse(before) as { site: { version: string } }).site.version;
             if (

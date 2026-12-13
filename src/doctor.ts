@@ -34,7 +34,11 @@ async function agentBrowserVersion(bin: string): Promise<string | undefined> {
 }
 
 /** Environment checks; any "fail" means mcp-anything cannot run safely. */
-export async function runDoctor(paths: Paths, bin = "agent-browser"): Promise<Check[]> {
+export async function runDoctor(
+  paths: Paths,
+  bin = "agent-browser",
+  siteDir?: string,
+): Promise<Check[]> {
   const checks: Check[] = [];
   const add = (level: Check["level"], name: string, detail: string) =>
     checks.push({ level, name, detail });
@@ -130,7 +134,7 @@ export async function runDoctor(paths: Paths, bin = "agent-browser"): Promise<Ch
     }
   }
 
-  const store = await new ManifestStore(paths).load();
+  const store = await new ManifestStore(paths, siteDir).load();
   for (const br of store.broken) add("warn", "sites", `invalid manifest ${br.path}`);
   for (const s of store.sites)
     if (!s.trusted)

@@ -20,6 +20,8 @@ export interface ServeOptions extends RuntimeOptions {
   all?: boolean;
   /** Expose the builder_* tools (default true). */
   builder?: boolean;
+  /** MCP server name (a site package uses its own). */
+  name?: string;
 }
 
 export const INSTRUCTIONS = `mcp-anything reaches websites through the user's own logged-in browser session.
@@ -38,7 +40,7 @@ export async function createServer(
   const probes = new Probes(rt);
   await probes.sweep().catch(() => undefined);
   const server = new Server(
-    { name: "mcp-anything", version: VERSION },
+    { name: o.name ?? "mcp-anything", version: VERSION },
     {
       capabilities: {
         tools: { listChanged: true },

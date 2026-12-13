@@ -1,10 +1,7 @@
 import { arch, platform, release } from "node:os";
-import { join } from "node:path";
 import { McpaError } from "../errors.ts";
-import { BUNDLED_SITES_DIR } from "../manifest/store.ts";
-import { findSecrets, scrubText } from "../redact.ts";
+import { findSecrets } from "../redact.ts";
 import type { Runtime } from "../runtime.ts";
-import { lineDiff } from "../util/diff.ts";
 import { VERSION } from "../version.ts";
 import type { FailureRecord } from "./reports.ts";
 
@@ -36,22 +33,6 @@ async function versions(
     ["OS", `${platform()} ${release()} ${arch()}`],
     ...(client ? ([["MCP client", `${client.name} ${client.version}`]] as [string, string][]) : []),
   ];
-}
-
-/** Diff of a user manifest against the bundled manifest of the same id and version. */
-async function bundledDiff(
-  rt: Runtime,
-  rec: FailureRecord,
-  account: string[],
-): Promise<string | undefined> {
-  const site = rt.store.get(rec.site.id);
-  if (site?.source !== "user") return undefined;
-  const bundled = Bun.file(join(BUNDLED_SITES_DIR, rec.site.id, "manifest.json"));
-  if (!(await bundled.exists())) return undefined;
-  const b = (await bundled.json()) as { site?: { version?: string } };
-  if (b.site?.version !== rec.site.version) return undefined;
-  const diff = lineDiff(JSON.stringify(b, null, 2), JSON.stringify(site.manifest, null, 2));
-  return scrubText(diff, { account });
 }
 
 /** The account's username and display name, which redaction replaces with <me>. */
@@ -102,8 +83,6 @@ export async function prepareReport(
       "NOT_FOUND",
       `no report "${reportId}"; call mcpa_report with action "list"`,
     );
-  const profile = await rt.sessions.profile(rec.site.id);
-  const account = accountNames(profile.account);
   const f = rec.failure;
   const summary = (f.message.split("\n")[0] ?? "").slice(0, 100);
   const title = `[${rec.site.id}/${rec.tool}] ${f.errorClass}: ${summary}`;
@@ -132,16 +111,6 @@ export async function prepareReport(
   const manifest = [
     `- **Site:** \`${rec.site.id}\` ${rec.site.version} (${rec.site.source}), hash \`${rec.site.hash.slice(0, 12)}\``,
   ];
-  const diff = await bundledDiff(rt, rec, account);
-  if (diff)
-    manifest.push(
-      "",
-      "<details><summary>Diff against the bundled manifest</summary>",
-      "",
-      fence("diff", diff),
-      "",
-      "</details>",
-    );
   const repro = [
     fence("sh", `mcp-anything eval ${rec.site.id} --tools ${rec.tool}`),
     "",

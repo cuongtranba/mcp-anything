@@ -34,7 +34,7 @@ export async function siteTools(rt: Runtime, all: boolean): Promise<ToolDef[]> {
         all ||
         status === "verified" ||
         status === "degraded" ||
-        (site.source === "bundled" && status === "unverified");
+        (site.source === "package" && status === "unverified");
       if (!exposed) continue;
       out.push(siteTool(rt, site, t, status));
     }

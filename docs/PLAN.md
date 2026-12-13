@@ -9,7 +9,7 @@ Each milestone ends with a **check** that proves it. Every milestone also has to
 | initial commit on `main` | `main` | M0 | — |
 | PR 1: engine | `feat/engine` | M1–M8 | — |
 | PR 2: MVP sites | `feat/sites-mvp` | M9 | Headed logins to Reddit, Facebook and Google; consent for write evals |
-| Release | `release/0.1.0` | M10 | `npm login` (npm reports this machine isn't logged in) |
+| Release | `release/0.1.0` | M10 | One local `npm publish` to create the package (npm trusted publishing can only be set up on an existing package), then `npm trust github` |
 
 ## Milestones
 
@@ -63,7 +63,7 @@ Each ships with read evals and self-only write evals (§9.4) and conservative `l
 **→ Open PR 2.**
 
 ### M10 — Release 0.1.0
-Version, changelog, README quick start (`bunx @cuongtranba/mcp-anything install --client claude-code`) and `npm publish --access public`.
+Version, changelog, README quick start (`bunx @cuongtranba/mcp-anything install --client claude-code`), and a tag-triggered release workflow that publishes through npm trusted publishing (OIDC, with provenance). npm can only set up trusted publishing on a package that exists, so the first version is published once by hand.
 **Check:** in a clean temporary directory, `bunx @cuongtranba/mcp-anything@0.1.0 --version` prints 0.1.0, and `install --client print` prints a working config.
 
 ## Test policy (applies throughout)

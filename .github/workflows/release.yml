@@ -1,0 +1,38 @@
+name: Release
+# Publishes to npm through trusted publishing (OIDC): no npm token is stored anywhere.
+# npm accepts the publish only from this workflow file in cuongtranba/mcp-anything,
+# as configured with `npm trust github --file release.yml`.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - name: Trusted publishing needs npm 11.5.1 or later
+        run: npm install -g npm@^11.15.0
+      - name: The tag matches the package version
+        run: test "v$(node -p 'require("./package.json").version')" = "$GITHUB_REF_NAME"
+      - run: bun install --frozen-lockfile
+      - name: Install agent-browser
+        run: |
+          npm install -g agent-browser@0.37.0
+          agent-browser install --with-deps
+      - name: Point the user-level agent-browser config at a CDP port (mcp-anything must ignore it)
+        run: mkdir -p ~/.agent-browser && echo '{"cdp":"9"}' > ~/.agent-browser/config.json
+      - run: bun run check
+      - run: bun run smoke
+      - run: npm publish --access public

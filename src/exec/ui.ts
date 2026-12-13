@@ -14,7 +14,10 @@ function target(loc: Locator, ctx: Ctx): Target {
   const r = (s: string) => renderInline(s, ctx);
   if ("css" in loc) return { css: r(loc.css) };
   if ("role" in loc)
-    return { find: ["role", loc.role], flags: loc.name ? ["--name", r(loc.name)] : [] };
+    return {
+      find: ["role", loc.role],
+      flags: [...(loc.name ? ["--name", r(loc.name)] : []), ...(loc.exact ? ["--exact"] : [])],
+    };
   if ("label" in loc) return { find: ["label", r(loc.label)], flags: [] };
   if ("placeholder" in loc) return { find: ["placeholder", r(loc.placeholder)], flags: [] };
   if ("testid" in loc) return { find: ["testid", loc.testid], flags: [] };
@@ -63,7 +66,20 @@ export async function runUiStrategy(x: ExecContext, steps: UiStep[], input: Ctx)
         const url = renderUrl(step.open, input);
         if (!openOrigins.has(new URL(url).origin))
           throw new McpaError("STEP_FAILED", `refusing to open ${url}`);
-        const data = await b.cmd<{ url?: string; title?: string }>(s, ["open", url]);
+        const data = await b
+          .cmd<{ url?: string; title?: string }>(s, ["open", url])
+          .catch((e: unknown) => {
+            // Chrome reports an HTTP error that came with an empty page as a failed navigation;
+            // sites answer that way when they throttle or block a session. Before a submit it is
+            // safe to stop; after one, the generic failure keeps the outcome unknown.
+            if (!submitted && /ERR_HTTP_RESPONSE_CODE_FAILURE/.test(String(e)))
+              throw new McpaError(
+                "RATE_LIMITED",
+                `${x.manifest.site.name} refused ${url} with an HTTP error and an empty page, as sites do when they rate limit or block a session; wait before calling it again`,
+                { where: `steps[${i}].open`, preSend: true },
+              );
+            throw e;
+          });
         await checkSignals(x.manifest, x.sessions, { url: data.url, text: data.title });
       } else if ("wait" in step) {
         const w = step.wait;
@@ -88,10 +104,14 @@ export async function runUiStrategy(x: ExecContext, steps: UiStep[], input: Ctx)
           action(target(step.fill.target, input), "fill", renderInline(step.fill.value, input)),
         );
       } else if ("type" in step) {
-        await b.cmd(
-          s,
-          action(target(step.type.target, input), "type", renderInline(step.type.value, input)),
-        );
+        const t = target(step.type.target, input);
+        const value = renderInline(step.type.value, input);
+        // `find` has no type action: focus the element, then send real keystrokes.
+        if ("css" in t) await b.cmd(s, ["type", t.css, value]);
+        else {
+          await b.cmd(s, action(t, "click"));
+          await b.cmd(s, ["keyboard", "type", value]);
+        }
       } else if ("select" in step) {
         await b.cmd(
           s,

@@ -20,7 +20,8 @@ const PII: [RegExp, string][] = [
   [/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, "<redacted>"],
   // Hex tokens (CSRF, session ids) have at most 4 bits per character, so the entropy pass misses them.
   [/\b(?=[0-9a-f]*[a-f])(?=[0-9a-f]*\d)[0-9a-f]{16,}\b/gi, "<redacted>"],
-  [/\+?\d[\d\s().-]{7,}\d/g, "<phone>"],
+  // Not inside a longer number or a timestamp, and not an ISO date (2023-12-08T00:29:12+0000).
+  [/(?<![\d:.T])(?!\d{4}-\d{2}-\d{2})\+?\d[\d\s().-]{7,}\d/g, "<phone>"],
   [
     /\b\d{1,5}\s+[A-Z][a-z]+(?:\s+[A-Z][a-z]+)*\s+(?:Street|St|Avenue|Ave|Road|Rd|Boulevard|Blvd|Lane|Ln|Drive|Dr|Way|Court|Ct)\b\.?/g,
     "<address>",
@@ -97,10 +98,14 @@ export function shapeOf(v: unknown, depth = 0): unknown {
   return v === null ? "null" : typeof v;
 }
 
-/** A small scrubbed sample of a JSON value: strings truncated and scrubbed, arrays cut to 2 items. */
+/** A small scrubbed sample of a JSON value: strings truncated and scrubbed, arrays cut to 2 items
+ * plus a note of how many were left out, so a reader never mistakes the sample for the whole. */
 export function sampleOf(v: unknown, ctx: RedactContext = {}, depth = 0): unknown {
   if (depth > 6) return "…";
-  if (Array.isArray(v)) return v.slice(0, 2).map((x) => sampleOf(x, ctx, depth + 1));
+  if (Array.isArray(v)) {
+    const head = v.slice(0, 2).map((x) => sampleOf(x, ctx, depth + 1));
+    return v.length > 2 ? [...head, `… ${v.length - 2} more`] : head;
+  }
   if (v && typeof v === "object") {
     const out: Record<string, unknown> = {};
     for (const [k, x] of Object.entries(v).slice(0, 40))

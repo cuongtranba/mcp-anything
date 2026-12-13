@@ -294,7 +294,8 @@
             {
               "click": {
                 "role": "button",
-                "name": "Save"
+                "name": "Save",
+                "exact": true
               },
               "submits": true
             },

@@ -721,6 +721,9 @@
                                           },
                                           "name": {
                                             "type": "string"
+                                          },
+                                          "exact": {
+                                            "type": "boolean"
                                           }
                                         },
                                         "required": ["role"],
@@ -821,6 +824,9 @@
                                       },
                                       "name": {
                                         "type": "string"
+                                      },
+                                      "exact": {
+                                        "type": "boolean"
                                       }
                                     },
                                     "required": ["role"],
@@ -904,6 +910,9 @@
                                           },
                                           "name": {
                                             "type": "string"
+                                          },
+                                          "exact": {
+                                            "type": "boolean"
                                           }
                                         },
                                         "required": ["role"],
@@ -991,6 +1000,9 @@
                                           },
                                           "name": {
                                             "type": "string"
+                                          },
+                                          "exact": {
+                                            "type": "boolean"
                                           }
                                         },
                                         "required": ["role"],
@@ -1091,6 +1103,9 @@
                                           },
                                           "name": {
                                             "type": "string"
+                                          },
+                                          "exact": {
+                                            "type": "boolean"
                                           }
                                         },
                                         "required": ["role"],
@@ -1221,6 +1236,9 @@
                                               },
                                               "name": {
                                                 "type": "string"
+                                              },
+                                              "exact": {
+                                                "type": "boolean"
                                               }
                                             },
                                             "required": ["role"],
@@ -1304,6 +1322,9 @@
                                                   },
                                                   "name": {
                                                     "type": "string"
+                                                  },
+                                                  "exact": {
+                                                    "type": "boolean"
                                                   }
                                                 },
                                                 "required": ["role"],
@@ -1400,6 +1421,9 @@
                                           },
                                           "name": {
                                             "type": "string"
+                                          },
+                                          "exact": {
+                                            "type": "boolean"
                                           }
                                         },
                                         "required": ["role"],

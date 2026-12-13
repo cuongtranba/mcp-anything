@@ -59,6 +59,47 @@ describe("tool execution against the fixture site", () => {
     }
   });
 
+  test("a UI type step reaches a field found by its label", async () => {
+    // Regression: `type` with a non-CSS locator sent `find … type`, which agent-browser rejects.
+    const m = structuredClone(env.manifest);
+    const tool = m.tools.find((t) => t.name === "create_note");
+    const ui = tool?.strategies.find((s) => s.kind === "ui");
+    if (!tool || ui?.kind !== "ui") throw new Error("fixture create_note has no UI strategy");
+    ui.steps = ui.steps.map((s) =>
+      "fill" in s && "label" in s.fill.target && s.fill.target.label === "Title"
+        ? { type: s.fill }
+        : s,
+    );
+    tool.strategies = [ui];
+    const r = await exec.call(m, "create_note", { title: "typed title" });
+    expect(r.strategy).toBe("ui");
+    expect(env.fixture.writes.map((w) => w.title)).toContain("typed title");
+  });
+
+  test("an HTTP 429 from the site stops the call instead of falling back to the UI", async () => {
+    env.fixture.flags.throttleApi = true;
+    try {
+      const err = await failure(call("search_notes", { query: "bun" }));
+      expect(err?.errorClass).toBe("RATE_LIMITED");
+    } finally {
+      env.fixture.flags.throttleApi = false;
+    }
+  });
+
+  test("a page refused with an empty HTTP error stops the call as rate limited", async () => {
+    const m = structuredClone(env.manifest);
+    const tool = m.tools.find((t) => t.name === "search_notes");
+    if (!tool) throw new Error("fixture has no search_notes");
+    tool.strategies = tool.strategies.filter((s) => s.kind === "ui");
+    env.fixture.flags.throttlePages = true;
+    try {
+      const err = await failure(exec.call(m, "search_notes", { query: "bun" }));
+      expect(err?.errorClass).toBe("RATE_LIMITED");
+    } finally {
+      env.fixture.flags.throttlePages = false;
+    }
+  });
+
   test("invalid input is rejected before anything is sent", async () => {
     const before = env.fixture.writes.length;
     const err = await failure(call("create_note", { body: "no title" }));

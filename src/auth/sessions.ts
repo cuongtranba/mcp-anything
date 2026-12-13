@@ -29,14 +29,16 @@ export class Sessions {
   constructor(
     readonly browser: AgentBrowser,
     private readonly p: Paths,
+    /** Session-name prefix; the CLI uses its own so it never drives a running server's browser. */
+    private readonly prefix = "mcpa",
   ) {}
 
   runtimeSession(siteId: string): string {
-    return `mcpa-${siteId}`;
+    return `${this.prefix}-${siteId}`;
   }
 
   loginSession(siteId: string): string {
-    return `mcpa-login-${siteId}`;
+    return `${this.prefix}-login-${siteId}`;
   }
 
   stateFile(siteId: string): string {

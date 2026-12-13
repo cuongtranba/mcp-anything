@@ -1,6 +1,8 @@
 #!/usr/bin/env bun
+import { runEvals } from "./evals/runner.ts";
 import { ManifestStore } from "./manifest/store.ts";
 import { defaultHome, ensureHome, pathsFor } from "./paths.ts";
+import { createRuntime } from "./runtime.ts";
 import { serve } from "./server/server.ts";
 import { VERSION } from "./version.ts";
 
@@ -11,6 +13,8 @@ Usage: mcp-anything <command> [options]
 Commands:
   serve [--all] [--no-builder]   Run the MCP server on stdio
   trust <site> [--yes]           Review a user manifest's scripts and origins, then trust it
+  eval <site> [--tools a,b] [--writes] [--drift]
+                                 Prove a site's tools work and update their status
   --version, -v                  Print the version
   --help, -h                     Show this help
 `;
@@ -68,6 +72,52 @@ async function trust(argv: string[]): Promise<number> {
   return 0;
 }
 
+function option(argv: string[], name: string): string | undefined {
+  const i = argv.indexOf(name);
+  return i >= 0 ? argv[i + 1] : undefined;
+}
+
+async function evalCmd(argv: string[]): Promise<number> {
+  const id = argv.find((a, i) => !a.startsWith("-") && argv[i - 1] !== "--tools");
+  if (!id) {
+    console.error("Usage: mcp-anything eval <site> [--tools a,b] [--writes] [--drift]");
+    return 2;
+  }
+  const rt = await createRuntime({ sessionPrefix: "mcpa-cli" });
+  try {
+    const site = rt.store.get(id);
+    if (!site) {
+      console.error(`No site "${id}".`);
+      return 1;
+    }
+    if (!site.trusted) {
+      console.error(`${id} is not trusted; run: mcp-anything trust ${id}`);
+      return 1;
+    }
+    const results = await runEvals(rt, site, {
+      tools: option(argv, "--tools")?.split(","),
+      writes: flag(argv, "--writes"),
+      drift: flag(argv, "--drift"),
+    });
+    let bad = false;
+    for (const r of results) {
+      console.log(`${r.status.padEnd(10)} ${r.tool}${r.skipped ? ` (skipped: ${r.skipped})` : ""}`);
+      for (const s of r.strategies) {
+        console.log(`  ${s.passed ? "pass" : "FAIL"} strategy ${s.strategyIndex} (${s.kind})`);
+        for (const c of s.cases.filter((x) => !x.passed))
+          console.log(
+            `    - ${c.name}: ${[c.error, ...(c.failedAssertions ?? [])].filter(Boolean).join("; ")}`,
+          );
+      }
+      for (const l of r.leftovers ?? []) console.log(`  LEFTOVER: ${l}`);
+      if (!r.skipped && r.status !== "verified") bad = true;
+    }
+    return bad ? 1 : 0;
+  } finally {
+    await rt.sessions.shutdown();
+  }
+}
+
 export async function main(argv: string[]): Promise<number> {
   const [command, ...rest] = argv;
   switch (command) {
@@ -89,6 +139,8 @@ export async function main(argv: string[]): Promise<number> {
       return -1;
     case "trust":
       return trust(rest);
+    case "eval":
+      return evalCmd(rest);
     default:
       console.error(`Unknown command: ${command}\n\n${USAGE}`);
       return 2;

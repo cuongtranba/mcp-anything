@@ -1,4 +1,5 @@
 import { McpaError } from "../errors.ts";
+import { runEvals } from "../evals/runner.ts";
 import type { Runtime } from "../runtime.ts";
 import { mcpToolName } from "./site-tools.ts";
 import { fail, objectSchema, ok, requireString, type ToolDef } from "./tooldef.ts";
@@ -8,7 +9,63 @@ const siteArg = objectSchema(
   ["site"],
 );
 
-export function managementTools(rt: Runtime): ToolDef[] {
+export const EVAL_INPUT = objectSchema(
+  {
+    site: { type: "string" },
+    tools: {
+      type: "array",
+      items: { type: "string" },
+      description: "Only these tools (manifest names)",
+    },
+    writes: {
+      type: "boolean",
+      description:
+        "Also run write evals: they post for real on the user's own account and then delete what they posted",
+    },
+    drift: { type: "boolean", description: "Only re-run tools that are degraded or failing" },
+  },
+  ["site"],
+);
+
+export function evalTool(
+  rt: Runtime,
+  name: string,
+  description: string,
+  notify: () => Promise<void>,
+): ToolDef {
+  return {
+    name,
+    description,
+    inputSchema: EVAL_INPUT,
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+    async run(args) {
+      try {
+        const id = requireString(args, "site");
+        const s = rt.store.get(id);
+        if (!s) throw new McpaError("NOT_FOUND", `no site "${id}"`);
+        if (!s.trusted)
+          throw new McpaError(
+            "UNTRUSTED_MANIFEST",
+            `${id} is not trusted; run mcp-anything trust ${id}`,
+          );
+        const results = await runEvals(rt, s, {
+          tools: args.tools as string[] | undefined,
+          writes: args.writes === true,
+          drift: args.drift === true,
+        });
+        await notify();
+        return ok({ site: id, results });
+      } catch (e) {
+        return fail(e);
+      }
+    },
+  };
+}
+
+export function managementTools(
+  rt: Runtime,
+  notify: () => Promise<void> = async () => {},
+): ToolDef[] {
   const site = (args: Record<string, unknown>) => {
     const id = requireString(args, "site");
     const s = rt.store.get(id);
@@ -20,6 +77,12 @@ export function managementTools(rt: Runtime): ToolDef[] {
     return s;
   };
   return [
+    evalTool(
+      rt,
+      "mcpa_eval",
+      "Run a site's evals to prove its tools work (each strategy on its own) and update their status. Read evals only, unless writes is true.",
+      notify,
+    ),
     {
       name: "mcpa_sites",
       description:

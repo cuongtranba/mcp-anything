@@ -20,6 +20,8 @@ export interface RuntimeOptions {
   home?: string;
   bundledDir?: string;
   executor?: ExecutorOptions;
+  /** Browser session-name prefix (default "mcpa"). */
+  sessionPrefix?: string;
 }
 
 export async function createRuntime(o: RuntimeOptions = {}): Promise<Runtime> {
@@ -33,7 +35,7 @@ export async function createRuntime(o: RuntimeOptions = {}): Promise<Runtime> {
     namespace: namespaceFor(home),
     cwd: home,
   });
-  const sessions = new Sessions(browser, paths);
+  const sessions = new Sessions(browser, paths, o.sessionPrefix);
   const store = await new ManifestStore(paths, o.bundledDir).load();
   return {
     paths,

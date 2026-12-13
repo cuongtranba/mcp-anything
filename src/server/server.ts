@@ -10,7 +10,7 @@ import { Probes } from "../probe/probes.ts";
 import { createRuntime, type Runtime, type RuntimeOptions } from "../runtime.ts";
 import { VERSION } from "../version.ts";
 import { builderTools } from "./builder.ts";
-import { managementTools } from "./management.ts";
+import { evalTool, managementTools } from "./management.ts";
 import { siteTools } from "./site-tools.ts";
 import { fail, type ToolDef } from "./tooldef.ts";
 
@@ -46,19 +46,24 @@ export async function createServer(
       instructions: INSTRUCTIONS,
     },
   );
+  const notify = async () => {
+    await server.sendToolListChanged().catch(() => undefined);
+  };
   const builder =
     o.builder !== false
-      ? builderTools({
-          rt,
-          probes,
-          onManifestsChanged: async () => {
-            await server.sendToolListChanged().catch(() => undefined);
-          },
-        })
+      ? [
+          ...builderTools({ rt, probes, onManifestsChanged: notify }),
+          evalTool(
+            rt,
+            "builder_eval",
+            "Run a site's evals after writing its manifest: each strategy runs every eval case on its own, and the result lists failing cases with errors and failed assertions so you can repair them. Write evals run only with writes: true.",
+            notify,
+          ),
+        ]
       : [];
   const tools = async (): Promise<ToolDef[]> => [
     ...(await siteTools(rt, o.all ?? false)),
-    ...managementTools(rt),
+    ...managementTools(rt, notify),
     ...builder,
   ];
 

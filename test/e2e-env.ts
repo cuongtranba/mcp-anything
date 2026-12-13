@@ -74,9 +74,14 @@ export async function makeE2E(): Promise<E2E> {
         },
       );
       const s = sessions.loginSession(manifest.site.id);
-      await waitFor(
-        async () => finished || (browser.hasLaunch(s) && (await browser.url(s)).includes("/login")),
-      );
+      let seen = "";
+      await waitFor(async () => {
+        if (finished) return true;
+        seen = browser.hasLaunch(s) ? await browser.url(s) : "(login window not open)";
+        return seen.includes("/login");
+      }).catch((e: Error) => {
+        throw new Error(`${e.message}: the login window showed ${seen}`);
+      });
       if (!finished) {
         try {
           await browser.cmd(s, ["find", "label", "Username", "fill", user]);

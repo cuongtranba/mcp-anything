@@ -96,6 +96,11 @@ export class Sessions {
     try {
       while (Date.now() < deadline) {
         const url = await this.browser.url(session).catch(() => "");
+        // A relaunched browser (the daemon restarted under us) comes back on a blank page.
+        if (url === "about:blank") {
+          await this.browser.cmd(session, ["open", m.auth.loginUrl]).catch(() => undefined);
+          continue;
+        }
         if (url && origins.has(safeOrigin(url)) && !matchesAny(url, m.auth.challenge.urlPatterns)) {
           const check = await runAuthCheck(this.browser, session, m).catch(() => ({
             ok: false,

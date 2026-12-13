@@ -58,6 +58,8 @@ bun install
 bun run check   # biome format + lint, tsc, bun test
 ```
 
+The repo ships the [agent-browser skill](https://skills.sh/vercel-labs/agent-browser) for Claude Code in `.claude/skills/agent-browser/`, pinned in `skills-lock.json`. Update it with `npx skills update agent-browser -p`.
+
 ### Releasing
 
 Releases are published to npm by [`.github/workflows/release.yml`](.github/workflows/release.yml) through npm trusted publishing, so no npm token exists. Set `version` in `package.json`, add a `CHANGELOG.md` entry, merge to `main`, then push a matching tag:

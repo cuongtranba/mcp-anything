@@ -63,11 +63,30 @@ export async function makeE2E(): Promise<E2E> {
     namespace,
     async login(user = "alice") {
       const done = sessions.login(manifest, { headed: false, timeoutMs: 60_000, pollMs: 250 });
+      // With a still-valid saved session (after a challenge), login finishes without the form.
+      let finished = false;
+      const settled = done.then(
+        () => {
+          finished = true;
+        },
+        () => {
+          finished = true;
+        },
+      );
       const s = sessions.loginSession(manifest.site.id);
-      await waitFor(async () => browser.hasLaunch(s) && (await browser.url(s)).includes("/login"));
-      await browser.cmd(s, ["find", "label", "Username", "fill", user]);
-      await browser.cmd(s, ["find", "label", "Password", "fill", "pw"]);
-      await browser.cmd(s, ["find", "role", "button", "click", "--name", "Sign in"]);
+      await waitFor(
+        async () => finished || (browser.hasLaunch(s) && (await browser.url(s)).includes("/login")),
+      );
+      if (!finished) {
+        try {
+          await browser.cmd(s, ["find", "label", "Username", "fill", user]);
+          await browser.cmd(s, ["find", "label", "Password", "fill", "pw"]);
+          await browser.cmd(s, ["find", "role", "button", "click", "--name", "Sign in"]);
+        } catch (e) {
+          await settled;
+          if (!finished) throw e;
+        }
+      }
       await done;
     },
     async cleanup() {

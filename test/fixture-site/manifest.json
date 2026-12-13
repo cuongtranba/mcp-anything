@@ -1,0 +1,490 @@
+{
+  "manifestVersion": 1,
+  "site": {
+    "id": "fixture",
+    "name": "Fixture Notes",
+    "version": "0.1.0",
+    "origins": ["http://fixture.test"],
+    "startUrl": "http://fixture.test/"
+  },
+  "auth": {
+    "required": true,
+    "loginUrl": "http://fixture.test/login",
+    "check": {
+      "request": {
+        "method": "GET",
+        "url": "http://fixture.test/api/me"
+      },
+      "select": "user.name",
+      "account": {
+        "username": "user.name"
+      }
+    },
+    "expired": {
+      "statuses": [401],
+      "urlPatterns": ["**/login**"]
+    },
+    "challenge": {
+      "urlPatterns": ["**/challenge**"],
+      "textPatterns": ["unusual activity"]
+    }
+  },
+  "limits": {
+    "minIntervalMs": 0,
+    "jitterMs": 0,
+    "maxPerHour": 10000,
+    "maxWritesPerHour": 1000
+  },
+  "tokens": {
+    "csrf": {
+      "from": "meta",
+      "name": "csrf-token",
+      "ttlSeconds": 300
+    }
+  },
+  "tools": [
+    {
+      "name": "search_notes",
+      "description": "Search notes by keyword.",
+      "effect": "read",
+      "idempotent": true,
+      "input": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "minLength": 1
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50,
+            "default": 10
+          }
+        },
+        "required": ["query"],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "body": {
+                  "type": "string"
+                }
+              },
+              "required": ["id", "title"]
+            }
+          }
+        },
+        "required": ["items"]
+      },
+      "strategies": [
+        {
+          "kind": "request",
+          "request": {
+            "method": "GET",
+            "url": "http://fixture.test/api/notes/search",
+            "query": {
+              "q": "{{query}}",
+              "limit": "{{limit}}"
+            }
+          },
+          "select": {
+            "items": {
+              "from": "data.items[]",
+              "fields": {
+                "id": "id",
+                "title": "title",
+                "body": "body"
+              }
+            }
+          }
+        },
+        {
+          "kind": "ui",
+          "steps": [
+            {
+              "open": "http://fixture.test/search?q={{query}}"
+            },
+            {
+              "wait": {
+                "target": {
+                  "css": "ul.results"
+                }
+              }
+            },
+            {
+              "extract": {
+                "as": "items",
+                "js": "return [...document.querySelectorAll('ul.results li.note')].slice(0, params.limit ?? 10).map(li => ({ id: li.dataset.id, title: li.querySelector('.title').textContent, body: li.querySelector('.body').textContent }))"
+              }
+            }
+          ]
+        }
+      ],
+      "evals": [
+        {
+          "name": "finds seeded notes",
+          "input": {
+            "query": "bun",
+            "limit": 5
+          },
+          "expect": [
+            {
+              "path": "items",
+              "minItems": 1
+            },
+            {
+              "path": "items[].title",
+              "nonEmpty": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "get_note",
+      "description": "Get one note by id.",
+      "effect": "read",
+      "idempotent": true,
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": ["id"],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string"
+          }
+        },
+        "required": ["id", "title"]
+      },
+      "strategies": [
+        {
+          "kind": "request",
+          "request": {
+            "method": "POST",
+            "url": "http://fixture.test/graphql",
+            "body": {
+              "json": {
+                "operationName": "NoteById",
+                "query": "query NoteById($id: ID!) { note(id: $id) { id title body } }",
+                "variables": {
+                  "id": "{{id}}"
+                }
+              }
+            }
+          },
+          "select": "data.note"
+        }
+      ],
+      "evals": [
+        {
+          "name": "reads a seeded note",
+          "input": {
+            "id": "n1"
+          },
+          "expect": [
+            {
+              "path": "title",
+              "nonEmpty": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "create_note",
+      "description": "Create a note.",
+      "effect": "write",
+      "input": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "body": {
+            "type": "string",
+            "default": ""
+          }
+        },
+        "required": ["title"],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string"
+          }
+        },
+        "required": ["id", "title"]
+      },
+      "strategies": [
+        {
+          "kind": "request",
+          "request": {
+            "method": "POST",
+            "url": "http://fixture.test/api/notes",
+            "headers": {
+              "x-csrf-token": "{{tokens.csrf}}"
+            },
+            "body": {
+              "json": {
+                "title": "{{title}}",
+                "body": "{{body}}"
+              }
+            }
+          },
+          "select": "note"
+        },
+        {
+          "kind": "ui",
+          "steps": [
+            {
+              "open": "http://fixture.test/new"
+            },
+            {
+              "fill": {
+                "target": {
+                  "label": "Title"
+                },
+                "value": "{{title}}"
+              }
+            },
+            {
+              "fill": {
+                "target": {
+                  "label": "Body"
+                },
+                "value": "{{body}}"
+              }
+            },
+            {
+              "click": {
+                "role": "button",
+                "name": "Save"
+              },
+              "submits": true
+            },
+            {
+              "wait": {
+                "target": {
+                  "css": "[data-created-id]"
+                }
+              }
+            },
+            {
+              "extract": {
+                "js": "const el = document.querySelector('[data-created-id]'); return { id: el.dataset.createdId, title: el.querySelector('.title').textContent, body: el.querySelector('.body').textContent }"
+              }
+            }
+          ]
+        }
+      ],
+      "evals": [
+        {
+          "name": "creates then deletes a note",
+          "input": {
+            "title": "eval {{run.id}}",
+            "body": "temporary"
+          },
+          "expect": [
+            {
+              "path": "id",
+              "nonEmpty": true
+            },
+            {
+              "path": "title",
+              "equals": "eval {{run.id}}"
+            }
+          ],
+          "verify": {
+            "tool": "get_note",
+            "input": {
+              "id": "{{result.id}}"
+            },
+            "expect": [
+              {
+                "path": "title",
+                "equals": "{{input.title}}"
+              }
+            ]
+          },
+          "cleanup": {
+            "tool": "delete_note",
+            "input": {
+              "id": "{{result.id}}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "delete_note",
+      "description": "Delete a note by id.",
+      "effect": "destructive",
+      "idempotent": true,
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": ["id"],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "deleted": {
+            "type": "boolean"
+          }
+        },
+        "required": ["deleted"]
+      },
+      "strategies": [
+        {
+          "kind": "request",
+          "request": {
+            "method": "DELETE",
+            "url": "http://fixture.test/api/notes/{{id}}",
+            "headers": {
+              "x-csrf-token": "{{tokens.csrf}}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "signed_search",
+      "description": "Search notes through the signed endpoint (request replay is impossible, so this falls back to the UI).",
+      "effect": "read",
+      "idempotent": true,
+      "input": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": ["query"],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "body": {
+                  "type": "string"
+                }
+              },
+              "required": ["id", "title"]
+            }
+          }
+        },
+        "required": ["items"]
+      },
+      "strategies": [
+        {
+          "kind": "request",
+          "request": {
+            "method": "GET",
+            "url": "http://fixture.test/api/signed/search",
+            "query": {
+              "q": "{{query}}"
+            }
+          },
+          "select": {
+            "items": {
+              "from": "data.items[]",
+              "fields": {
+                "id": "id",
+                "title": "title",
+                "body": "body"
+              }
+            }
+          }
+        },
+        {
+          "kind": "ui",
+          "steps": [
+            {
+              "open": "http://fixture.test/signed-search?q={{query}}"
+            },
+            {
+              "wait": {
+                "target": {
+                  "css": "ul.results[data-ready]"
+                }
+              }
+            },
+            {
+              "extract": {
+                "as": "items",
+                "js": "return [...document.querySelectorAll('ul.results li.note')].map(li => ({ id: li.dataset.id, title: li.querySelector('.title').textContent, body: li.querySelector('.body').textContent }))"
+              }
+            }
+          ]
+        }
+      ],
+      "evals": [
+        {
+          "name": "finds seeded notes",
+          "input": {
+            "query": "bun"
+          },
+          "expect": [
+            {
+              "path": "items",
+              "minItems": 1
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

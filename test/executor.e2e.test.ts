@@ -1,0 +1,103 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { Executor, type McpaError } from "../src/index.ts";
+import { type E2E, makeE2E } from "./e2e-env.ts";
+
+let env: E2E;
+let exec: Executor;
+const call = (tool: string, input: unknown) => exec.call(env.manifest, tool, input);
+const failure = (p: Promise<unknown>) => p.then(() => undefined).catch((e: McpaError) => e);
+const control = (flags: Record<string, boolean>) =>
+  fetch(`${env.fixture.origin}/__control`, { method: "POST", body: JSON.stringify(flags) });
+
+beforeAll(async () => {
+  env = await makeE2E();
+  await env.login();
+  exec = new Executor(env.sessions, { requestTimeoutMs: 3000, stepTimeoutMs: 8000 });
+});
+afterAll(async () => {
+  await env?.cleanup();
+});
+
+describe("tool execution against the fixture site", () => {
+  test("a read replays the site's own JSON request", async () => {
+    const r = await call("search_notes", { query: "bun" });
+    expect(r.strategy).toBe("request");
+    expect(r.failures).toEqual([]);
+    expect((r.output as { items: { title: string }[] }).items.map((i) => i.title)).toEqual([
+      "Bun is fast",
+      "Bun test runner",
+    ]);
+  });
+
+  test("a GraphQL read returns the selected object", async () => {
+    const r = await call("get_note", { id: "n1" });
+    expect(r.output).toEqual({ id: "n1", title: "Bun is fast", body: "A JavaScript runtime" });
+  });
+
+  test("a CSRF-protected write succeeds with the token read from the page", async () => {
+    const r = await call("create_note", { title: "hello csrf" });
+    expect(r.strategy).toBe("request");
+    expect(env.fixture.writes.map((w) => w.title)).toContain("hello csrf");
+  });
+
+  test("a signed request cannot be replayed, so the UI answers", async () => {
+    const r = await call("signed_search", { query: "bun" });
+    expect(r.strategy).toBe("ui");
+    expect(r.failures).toEqual([expect.objectContaining({ kind: "request", status: 403 })]);
+    expect((r.output as { items: unknown[] }).items.length).toBe(2);
+  });
+
+  test("when the API changes shape, a read falls back to the UI", async () => {
+    env.fixture.flags.drift = true;
+    try {
+      const r = await call("search_notes", { query: "pasta" });
+      expect(r.strategy).toBe("ui");
+      expect(r.failures[0]?.errorClass).toBe("SELECT_MISMATCH");
+      expect((r.output as { items: { title: string }[] }).items[0]?.title).toBe("Cooking pasta");
+    } finally {
+      env.fixture.flags.drift = false;
+    }
+  });
+
+  test("invalid input is rejected before anything is sent", async () => {
+    const before = env.fixture.writes.length;
+    const err = await failure(call("create_note", { body: "no title" }));
+    expect(err?.errorClass).toBe("INPUT_INVALID");
+    expect(env.fixture.writes.length).toBe(before);
+  });
+
+  test("a write that times out after sending returns OUTCOME_UNKNOWN and is not retried", async () => {
+    env.fixture.flags.hangWrites = true;
+    const before = env.fixture.writes.length;
+    try {
+      const err = await failure(call("create_note", { title: "maybe" }));
+      expect(err?.errorClass).toBe("OUTCOME_UNKNOWN");
+      expect(env.fixture.writes.length).toBe(before + 1);
+    } finally {
+      env.fixture.flags.hangWrites = false;
+    }
+  });
+
+  test("an expired session stops calls until the user logs in again", async () => {
+    await control({ expire: true });
+    expect((await failure(call("search_notes", { query: "bun" })))?.errorClass).toBe(
+      "SESSION_EXPIRED",
+    );
+    expect((await failure(call("get_note", { id: "n1" })))?.errorClass).toBe("SESSION_EXPIRED");
+    await env.login();
+    exec.resetSite("fixture");
+    expect((await call("get_note", { id: "n1" })).strategy).toBe("request");
+  });
+
+  test("a challenge pauses every call to the site until it is solved", async () => {
+    env.fixture.flags.challenge = true;
+    expect((await failure(call("get_note", { id: "n1" })))?.errorClass).toBe("CHALLENGE_REQUIRED");
+    env.fixture.flags.challenge = false;
+    expect((await failure(call("search_notes", { query: "bun" })))?.errorClass).toBe(
+      "CHALLENGE_REQUIRED",
+    );
+    await env.login();
+    exec.resetSite("fixture");
+    expect((await call("search_notes", { query: "bun" })).strategy).toBe("request");
+  });
+});

@@ -19,6 +19,38 @@ Your cookies and tokens never leave your machine. The browser state is stored en
 - [Bun](https://bun.sh) ≥ 1.4
 - [agent-browser](https://github.com/vercel-labs/agent-browser) ≥ 0.37 (`npm i -g agent-browser && agent-browser install`)
 
+## Install
+
+```sh
+bunx @cuongtranba/mcp-anything install --client claude-code --skill   # or claude-desktop, cursor, print
+bunx @cuongtranba/mcp-anything doctor
+```
+
+`install` adds one `mcp-anything` entry to the client's MCP config (`bunx @cuongtranba/mcp-anything serve`), backs up a JSON config before it changes it, and leaves every other entry alone. `--skill` also copies the builder skill to `~/.claude/skills/mcp-anything/`.
+
+## Use
+
+```sh
+mcp-anything login reddit        # log in once in a browser window; the session is saved encrypted
+mcp-anything sites               # sites, login state and tool status
+mcp-anything eval reddit         # prove the tools work (read evals; --writes also posts and cleans up)
+```
+
+To add a site, ask your agent to build it: the `build-site` prompt (or the skill) walks it through probing the site, writing a manifest and proving each tool with evals. User-built manifests are served once they are trusted (`mcp-anything trust <site>`) and their tools pass evals.
+
+| Command | What it does |
+| --- | --- |
+| `serve [--all] [--no-builder] [--debug]` | The MCP server (stdio). `--debug` writes redacted traces to `~/.mcp-anything/traces`. |
+| `install --client …` / `doctor` | Set up a client / check agent-browser, Chrome, the keychain and saved state. |
+| `login` / `logout <site>` | Save or delete a site's encrypted session. |
+| `trust <site>` | Review a user manifest's origins, write tools and page scripts, then trust it. |
+| `eval <site> [--tools a,b] [--writes] [--drift]` | Run evals and update tool status. |
+| `report [<id>] [--dry-run]` | Preview a redacted bug report for a failed call and file it only after you answer `y`. |
+
+### Bug reports
+
+A failed call returns a `reportId`. `mcpa_report` (or `mcp-anything report <id>`) shows the exact redacted text first. Cookies, tokens, personal data and response bodies are removed, and a report that still contains a live cookie or token value is blocked. Nothing is filed until you confirm. Filing uses `gh` when it is logged in, or opens a prefilled GitHub issue page.
+
 ## Development
 
 ```sh

@@ -1,6 +1,7 @@
 import { chmod, mkdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { sha256 } from "./util/hash.ts";
 
 export interface Paths {
   home: string;
@@ -53,4 +54,9 @@ export async function ensureHome(p: Paths): Promise<void> {
   }
   const ab = Bun.file(p.agentBrowserConfig);
   if (!(await ab.exists())) await Bun.write(ab, "{}\n");
+}
+
+/** agent-browser namespace for a home directory, so separate homes never share browser daemons. */
+export function namespaceFor(home: string): string {
+  return `mcpa-${sha256(home).slice(0, 10)}`;
 }

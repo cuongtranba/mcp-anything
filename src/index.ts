@@ -16,5 +16,5 @@ export {
 export { getPath, select } from "./manifest/select.ts";
 export { type RenderedRequest, renderRequest } from "./manifest/template.ts";
 export { type Issue, type ValidateResult, validateManifest } from "./manifest/validate.ts";
-export { ensureHome, type Paths, pathsFor } from "./paths.ts";
+export { ensureHome, namespaceFor, type Paths, pathsFor } from "./paths.ts";
 export { PACKAGE_NAME, VERSION } from "./version.ts";

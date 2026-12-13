@@ -5,6 +5,7 @@ import {
   AgentBrowser,
   ensureHome,
   Manifest,
+  namespaceFor,
   type Paths,
   pathsFor,
   Sessions,
@@ -42,7 +43,7 @@ export async function makeE2E(): Promise<E2E> {
   const home = await mkdtemp(join(tmpdir(), "mcpa-test-"));
   const paths = pathsFor(home);
   await ensureHome(paths);
-  const namespace = `mcpa-test-${crypto.randomUUID().slice(0, 8)}`;
+  const namespace = namespaceFor(home);
   const browser = new AgentBrowser({
     configPath: paths.agentBrowserConfig,
     key: TEST_KEY,

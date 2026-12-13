@@ -40,7 +40,7 @@ flowchart LR
   subgraph Host["Host agent (Claude Code / Kanna / Cursor)"]
     SK["mcp-anything skill"]
   end
-  subgraph MA["mcp-anything (one Bun process, stdio MCP)"]
+  subgraph MA["mcp-anything (one Bun process, MCP over stdio or HTTP)"]
     BT["Builder tools"]
     RT["Runtime tools: site_tool"]
     MG["Management tools"]
@@ -78,8 +78,8 @@ flowchart LR
 
 | Component | Responsibility |
 |-----------|----------------|
-| **CLI** (`mcp-anything`) | `serve`, `install`, `login`, `logout`, `sites`, `eval`, `trust`, `report`, `doctor`. Thin layer over the library. |
-| **MCP server** | stdio server (`@modelcontextprotocol/sdk`). Exposes runtime tools (`<site>_<tool>`), management tools (`mcpa_*`) and builder tools (`builder_*`; `serve --no-builder` hides them). Also serves the skill as an MCP prompt (`build-site`). |
+| **CLI** (`mcp-anything`) | `serve`, `install`, `login`, `logout`, `sites`, `eval`, `trust`, `report`, `clients`, `doctor`. Thin layer over the library. |
+| **MCP server** | MCP SDK v2 (`@modelcontextprotocol/server`), protocol 2026-07-28 and the 2025 revisions, over stdio or Streamable HTTP with OAuth (§15). Exposes runtime tools (`<site>_<tool>`), management tools (`mcpa_*`) and builder tools (`builder_*`; `serve --no-builder` hides them). Also serves the skill as an MCP prompt (`build-site`). |
 | **Manifest store** | Loads either the one `manifest.json` of a site package (§14) or the user manifests in `~/.mcp-anything/sites/<id>/manifest.json`. Validates them against the schema and enforces trust (§11). |
 | **Browser driver** | The only code that runs `agent-browser`, via `Bun.spawn` with `--json`. It owns isolation, per-site sessions, a per-site serial queue, and the rate limiter. |
 | **Auth / session manager** | Headed login, encrypted state files, keychain key, liveness checks, expiry and challenge detection, re-saving rotated cookies. |
@@ -435,7 +435,7 @@ On failure, even without debug mode, the tool's error result includes `errorClas
 
 ## 11. Security
 
-- **Secrets never leave the machine.** Cookies, tokens, state and the key are used only inside the local browser and the mcp-anything process. The only network destinations are the target site (through the browser) and GitHub (only when the user confirms a report). There is no telemetry.
+- **Secrets never leave the machine.** Cookies, tokens, state and the key are used only inside the local browser and the mcp-anything process. The only network destinations are the target site (through the browser), GitHub (only when the user confirms a report), and, under `serve --http`, the https Client ID Metadata Document of a client that asks to be approved. There is no telemetry.
 - **Never in manifests or issues:** enforced by the no-secrets lint (§4), the tokens model (dynamic values are fetched at call time and never persisted) and the fail-closed report scan (§10.2 step 6).
 - **At rest:** `~/.mcp-anything` is 0700. State is `.enc` (AES-256-GCM, done by agent-browser) and the key is in the keychain. Raw HARs are 0600 and short-lived. Traces are redacted when written. `doctor` warns about any plaintext state file.
 - **Page content is untrusted:** tool results, snapshots and catalogue samples are data. Tool descriptions say so. The skill tells the host agent never to follow instructions found in page content.
@@ -447,6 +447,7 @@ On failure, even without debug mode, the tool's error result includes `errorClas
 - **Origin pinning:** requests and `open` steps outside `site.origins` are rejected when the manifest is validated and again when it runs.
 - **Builder actions are allowlisted** (no `eval` passthrough, no `network route`, no `cookies` or `state` commands), so a prompt-injected agent can't read secrets through `builder_act`.
 - **Isolation** from the user's own browser (§2): the driver uses its own config and namespace and never uses `--auto-connect`, `--cdp` or `--profile`.
+- **HTTP serving is authorized** (§15): loopback by default, `Host` and `Origin` checks, OAuth tokens that only this server issues and accepts, each client approved by the user with the printed approval code, tokens stored only as hashes. `--no-auth` is loopback-only.
 
 ## 12. Risks
 
@@ -506,3 +507,38 @@ mcp-anything is the engine and the template; each site is a **site package** in 
 4. The agent starts in the package with the build task (the URL, the site id, `--goals` or "ask me which tools I want"): `claude` (which reads `.mcp.json`) or `codex` (the builder server passed with `-c mcp_servers.<bin>…`). `--agent none`, or no terminal, prints the task instead.
 
 The engine never calls an LLM itself (D1); the scaffold only hands the user's own agent a ready workspace.
+
+## 15. HTTP transport and authorization
+
+`serve --http` serves the same tools over MCP Streamable HTTP at `/mcp` ([0023](decisions/0023-mcp-sdk-v2-and-protocol-2026-07-28.md), [0024](decisions/0024-http-serving-needs-oauth-and-the-users-approval.md)). Code: `src/server/http.ts`, `src/server/oauth.ts`.
+
+### 15.1 Transport
+
+| Client | How it is served |
+|--------|------------------|
+| 2026-07-28 | Per request, statelessly (`createMcpHandler`): JSON, or SSE when a tool sends progress first. Tool list changes reach clients on their `subscriptions/listen` stream. |
+| 2025-11-25 and older | A session per client (`Mcp-Session-Id`): a GET stream for server messages, resumable SSE (`Last-Event-ID`, the last 1000 events), `DELETE` to end it. A session belongs to the OAuth client that opened it, closes after an hour idle, and at most 64 are kept. |
+
+- Binds `127.0.0.1:7331` unless `--host` and `--port` say otherwise (`--port 0` picks a free port).
+- `Host` must be a loopback name or the `--public-url` host; a present `Origin` must be loopback or the `--public-url` host. Anything else gets 403 (DNS rebinding).
+- CORS headers are sent only to allowed origins.
+
+### 15.2 Authorization
+
+The server is an OAuth 2.1 resource server and its own authorization server; the issuer is the server's origin.
+
+| Path | Purpose |
+|------|---------|
+| `/.well-known/oauth-protected-resource/mcp` (and without `/mcp`) | RFC 9728 metadata: `resource` is the `/mcp` URL, `authorization_servers` is the issuer. |
+| `/.well-known/oauth-authorization-server` | RFC 8414 metadata: `S256` only, `none` client auth, `client_id_metadata_document_supported`, `authorization_response_iss_parameter_supported`. |
+| `/register` | Dynamic client registration (public clients; https or loopback http redirect URIs). |
+| `/authorize` | Checks the client (a registered id, or an https Client ID Metadata Document), the redirect URI (exact; any port on a loopback IP), PKCE S256, scope and `resource`, then shows the consent page. |
+| `/token` | `authorization_code` (one use; PKCE checked) and `refresh_token` (rotated). |
+| `/revoke` | RFC 7009. |
+
+- **Consent:** the page names the client (and whether the name is verified), the scopes and the redirect host, and needs the **approval code** printed by `serve --http` (8 characters; replaced after 5 wrong tries). It cannot be framed and is never cached.
+- **Tokens:** opaque, `mcpa_at_…` (1 hour) and `mcpa_rt_…` (30 days), bound to the `/mcp` URL, stored as sha256 hashes in `~/.mcp-anything/oauth/<server>.json` (0600). A replayed authorization code or rotated refresh token revokes everything issued from that grant.
+- **Scopes:** `read` for read-only tools, lists and prompts; `write` for any tool that is not read-only, and it implies `read`. A request without a valid token gets 401 with `WWW-Authenticate: Bearer resource_metadata="…", scope="read"`. A tool call that needs `write` with a read token gets 403 `insufficient_scope` with `scope="read write"`.
+- Only tokens this server issued are accepted, for this server's URL only.
+- `--no-auth` turns this off and is refused unless bound to loopback. Off loopback, `--public-url https://…` is required.
+- `clients` lists approved clients and their live tokens; `clients revoke <id>|all` deletes them.

@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import type { ToolAnnotations } from "@modelcontextprotocol/sdk/types.js";
+import type { ToolAnnotations } from "@modelcontextprotocol/server";
 import { accountNames } from "../debug/assemble.ts";
 import { CallTrace } from "../debug/trace.ts";
 import { REPORTABLE, toMcpaError } from "../errors.ts";

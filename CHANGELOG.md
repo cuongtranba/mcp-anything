@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.0 — 2026-12-13
+
+MCP over HTTP, with OAuth sign-in, on the 2026-07-28 protocol.
+
+- **`serve --http`:** the same server over MCP Streamable HTTP at `/mcp` (default `127.0.0.1:7331`; `--port`, `--host`, `--public-url`). 2026-07-28 clients are served per request, with tool list changes on `subscriptions/listen` streams; 2025-era clients get sessions, a GET event stream and resumable SSE. Other host names and browser origins are refused.
+- **OAuth 2.1 sign-in:** the server is its own authorization server (PKCE S256, Client ID Metadata Documents, dynamic registration, rotating refresh tokens, tokens bound to the server's URL and stored only as hashes). You approve each client on a consent page with the approval code the server prints. Scopes: `read` for read-only tools, `write` for tools that act for you. `--no-auth` is allowed on loopback only.
+- **`clients`:** list approved HTTP clients; `clients revoke <id>|all` ends their access.
+- **MCP SDK v2:** the engine moved from `@modelcontextprotocol/sdk` 1.x to `@modelcontextprotocol/server` 2.5, so stdio also serves 2026-07-28 clients. `mcpa_report` asks the user to confirm filing through `input_required` (elicitation) on clients that support it.
+
 ## 0.2.0 — 2026-12-13
 
 mcp-anything becomes the engine and template; each site lives in its own repo.

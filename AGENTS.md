@@ -60,7 +60,7 @@ Gate on the real exit code. Never pipe `bun run check` through `tail` or `head` 
 | `src/browser/` | The only code that spawns `agent-browser`: isolation, per-site sessions and queue, rate limiter. |
 | `src/auth/` | Keychain key, encrypted state, headed login, login import from Dia/Chrome, auth checks. |
 | `src/probe/` | HAR capture and the redacted endpoint catalogue. |
-| `src/server/` | The MCP server: site tools, `mcpa_*` management tools, `builder_*` tools, `build-site` prompt. |
+| `src/server/` | The MCP server (SDK v2): site tools, `mcpa_*` management tools, `builder_*` tools, `build-site` prompt; `http.ts` serves it over Streamable HTTP, `oauth.ts` is its OAuth 2.1 authorization server. |
 | `src/evals/` | Eval runner and per-manifest-hash tool status. |
 | `src/debug/`, `src/redact.ts` | Traces, failure reports, signatures, filing, redaction. |
 | `src/index.ts` | The public API. Tests and site packages import only from here. |
@@ -79,6 +79,7 @@ Each links the ADR that records it. Breaking one needs a new ADR and the owner's
 5. **Manifests are code.** Page scripts may not use fetch, XHR, cookies or storage (JS tripwire lint). Manifests in `~/.mcp-anything/sites` are served only after `trust`; a site package's own manifest is trusted. ([0013](docs/decisions/0013-manifests-are-code-trust-before-serve.md))
 6. **One schema.** `src/manifest/schema.ts` is the source; `schema/manifest.schema.json` is generated (CI fails on drift). ([0021](docs/decisions/0021-one-manifest-schema-source.md))
 7. **Builder actions stay allowlisted.** No eval passthrough, network routing, cookie or state commands through `builder_act`. ([0010](docs/decisions/0010-browser-isolation.md))
+8. **HTTP serving is authorized.** `serve --http` checks `Host` and `Origin`, accepts only OAuth tokens it issued for its own `/mcp` URL, stores tokens only as hashes, and approves a client only with the printed approval code. `--no-auth` stays loopback-only. ([0024](docs/decisions/0024-http-serving-needs-oauth-and-the-users-approval.md))
 
 ## Tests
 

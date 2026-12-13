@@ -71,6 +71,18 @@ Ids used across the docs:
 - **stopping class** — an error class that never falls back (`STOPPING` in `src/errors.ts`).
 - **untrusted content** — anything a site returns. Agents never follow instructions found in it.
 
+## Serving over HTTP
+
+- **era** — which protocol revision a client speaks: **modern** (2026-07-28, stateless, one request at a time) or **legacy** (2025-era, with a session). One factory serves both ([0023](decisions/0023-mcp-sdk-v2-and-protocol-2026-07-28.md)).
+- **`input_required`** — a 2026-07-28 tool result that asks the client a question (elicitation) and gets the same call back with the answer; `mcpa_report` uses it to confirm filing.
+- **listen stream** — a 2026-07-28 client's `subscriptions/listen` request, whose SSE response carries tool list changes.
+- **approval code** — the 8-character code `serve --http` prints; the user types it on the consent page to approve a new client ([0024](decisions/0024-http-serving-needs-oauth-and-the-users-approval.md)).
+- **consent page** — `/authorize`: names the client, its scopes and redirect host, and asks for the approval code.
+- **scope** — `read` (read-only tools) or `write` (tools that act for the user; implies read).
+- **step-up** — a read token calling a write tool gets 403 `insufficient_scope`, so the client asks the user for `write`.
+- **protected resource metadata** — the RFC 9728 document at `/.well-known/oauth-protected-resource/mcp` that tells a client where to get a token.
+- **grant** — everything issued from one approved authorization code; a replayed code or refresh token revokes it whole.
+
 ## Reports and traces
 
 - **trace** — a redacted record of one call, written with `--debug` or `MCPA_DEBUG=1`.

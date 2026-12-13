@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+import { join } from "node:path";
 import { prepareReport } from "./debug/assemble.ts";
 import { executeFiling, planFiling, REPO } from "./debug/filing.ts";
 import { MIN_AGENT_BROWSER, runDoctor } from "./doctor.ts";
@@ -19,7 +20,9 @@ import { ManifestStore } from "./manifest/store.ts";
 import { defaultHome, ensureHome, pathsFor } from "./paths.ts";
 import { createRuntime } from "./runtime.ts";
 import { scaffoldCmd } from "./scaffold.ts";
-import { serve } from "./server/server.ts";
+import { DEFAULT_HTTP_PORT, serveHttp } from "./server/http.ts";
+import { OAuthStore } from "./server/oauth.ts";
+import { type ServeOptions, serve } from "./server/server.ts";
 import { VERSION } from "./version.ts";
 
 /**
@@ -49,6 +52,11 @@ Commands:
                                  builder skill for Claude Code)
   serve [--all] [--no-builder] [--debug]
                                  Run the MCP server on stdio (--debug writes redacted traces)
+  serve --http [--port 7331] [--host 127.0.0.1] [--public-url https://…] [--no-auth]
+                                 Run it over Streamable HTTP at /mcp, with OAuth: clients you
+                                 approve in the browser, with the code the server prints
+  clients [revoke &lt;client-id&gt;|all]
+                                 List the HTTP clients you approved, or revoke their access
   login <site> [--from dia|chrome|<port>|<ws-url>] [--yes]
                                  Log in to a site in a browser window, or reuse the login of a
                                  browser you are signed in to (encrypted session)
@@ -70,6 +78,11 @@ Usage: ${s.bin} <command> [options]
 Commands:
   serve [--all] [--builder] [--debug]
                                  Run the MCP server on stdio (--builder adds the builder tools)
+  serve --http [--port 7331] [--host 127.0.0.1] [--public-url https://…] [--no-auth]
+                                 Run it over Streamable HTTP at /mcp, with OAuth: clients you
+                                 approve in the browser, with the code the server prints
+  clients [revoke &lt;client-id&gt;|all]
+                                 List the HTTP clients you approved, or revoke their access
   install --client claude-code|claude-desktop|cursor|print
                                  Add ${s.bin} to an MCP client
   login [--from dia|chrome|<port>|<ws-url>] [--yes]
@@ -373,6 +386,79 @@ async function sites(scope?: SiteScope): Promise<number> {
   return 0;
 }
 
+async function serveCmd(argv: string[], scope?: SiteScope): Promise<number> {
+  const o: ServeOptions = {
+    all: flag(argv, "--all"),
+    // A site package serves its tools to end users; the builder is for building it.
+    builder: scope ? flag(argv, "--builder") : !flag(argv, "--no-builder"),
+    debug: flag(argv, "--debug"),
+    ...(scope ? { siteDir: scope.dir, name: scope.bin, sessionPrefix: "mcpa-pkg" } : {}),
+  };
+  if (!flag(argv, "--http")) {
+    await serve(o);
+    return -1;
+  }
+  const port = Number(option(argv, "--port") ?? DEFAULT_HTTP_PORT);
+  if (!Number.isInteger(port) || port < 0 || port > 65535) {
+    console.error("--port must be a port number");
+    return 2;
+  }
+  const host = option(argv, "--host");
+  const publicUrl = option(argv, "--public-url");
+  const name = scope?.bin ?? "mcp-anything";
+  let http: Awaited<ReturnType<typeof serveHttp>>;
+  try {
+    http = await serveHttp({
+      ...o,
+      port,
+      noAuth: flag(argv, "--no-auth"),
+      ...(host ? { host } : {}),
+      ...(publicUrl ? { publicUrl } : {}),
+    });
+  } catch (e) {
+    console.error(`Cannot serve over HTTP: ${(e as Error).message}`);
+    return 1;
+  }
+  console.error(`${name} is serving MCP over HTTP at ${http.url}`);
+  console.error(
+    flag(argv, "--no-auth")
+      ? "Authorization is OFF: any program on this machine can use your logged-in sessions."
+      : "Clients sign in with OAuth: approve each one in the browser with the approval code above.",
+  );
+  console.error(`Claude Code: claude mcp add --transport http ${name} ${http.url}`);
+  const shutdown = async () => {
+    await http.close();
+    process.exit(0);
+  };
+  process.on("SIGINT", () => void shutdown());
+  process.on("SIGTERM", () => void shutdown());
+  return -1;
+}
+
+async function clientsCmd(argv: string[], scope?: SiteScope): Promise<number> {
+  const name = scope?.bin ?? "mcp-anything";
+  const p = pathsFor(defaultHome());
+  await ensureHome(p);
+  const store = new OAuthStore(join(p.home, "oauth", `${name}.json`));
+  if (argv[0] === "revoke") {
+    const id = argv[1];
+    if (!id) {
+      console.error(`Usage: ${name} clients revoke <client-id>|all`);
+      return 2;
+    }
+    const n = await store.revokeClient(id);
+    console.log(n ? `Revoked ${n} client(s) and their tokens.` : `No client ${id}.`);
+    return n || id === "all" ? 0 : 1;
+  }
+  const list = await store.clients();
+  if (!list.length) console.log(`No HTTP clients approved for ${name}.`);
+  for (const c of list)
+    console.log(
+      `${c.client_id}  ${c.client_name ?? "(unnamed)"}  registered ${new Date(c.client_id_issued_at * 1000).toISOString().slice(0, 10)}  ${c.liveTokens} live token(s)`,
+    );
+  return 0;
+}
+
 async function doctor(scope?: SiteScope): Promise<number> {
   const p = pathsFor(defaultHome());
   await ensureHome(p);
@@ -408,14 +494,9 @@ export async function main(argv: string[], scope?: SiteScope): Promise<number> {
       console.log(scope ? siteUsage(scope) : USAGE);
       return 0;
     case "serve":
-      await serve({
-        all: flag(rest, "--all"),
-        // A site package serves its tools to end users; the builder is for building it.
-        builder: scope ? flag(rest, "--builder") : !flag(rest, "--no-builder"),
-        debug: flag(rest, "--debug"),
-        ...(scope ? { siteDir: scope.dir, name: scope.bin, sessionPrefix: "mcpa-pkg" } : {}),
-      });
-      return -1;
+      return serveCmd(rest, scope);
+    case "clients":
+      return clientsCmd(rest, scope);
     case "install":
       return install(rest, scope);
     case "login":

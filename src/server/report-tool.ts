@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
-import { type ClientInfo, prepareReport } from "../debug/assemble.ts";
+import { inputRequired, inputResponse } from "@modelcontextprotocol/server";
+import { prepareReport } from "../debug/assemble.ts";
 import { executeFiling, planFiling, REPO } from "../debug/filing.ts";
 import { McpaError } from "../errors.ts";
 import type { Runtime } from "../runtime.ts";
@@ -8,9 +9,6 @@ import { fail, objectSchema, ok, requireString, type ToolDef } from "./tooldef.t
 
 export interface ReportDeps {
   rt: Runtime;
-  client(): ClientInfo | undefined;
-  /** Ask the user directly (MCP elicitation) when the client supports it; undefined otherwise. */
-  confirm(message: string): Promise<boolean | undefined>;
 }
 
 const TOKEN_TTL_MS = 15 * 60_000;
@@ -41,7 +39,7 @@ export function reportTool(d: ReportDeps): ToolDef {
       idempotentHint: false,
       openWorldHint: true,
     },
-    async run(args) {
+    async run(args, call) {
       try {
         if (args.action === "list") {
           const recs = await rt.reports.list();
@@ -56,7 +54,7 @@ export function reportTool(d: ReportDeps): ToolDef {
           });
         }
         const id = requireString(args, "reportId");
-        const prepared = await prepareReport(rt, id, d.client());
+        const prepared = await prepareReport(rt, id, call?.client);
         const plan = await planFiling(prepared, rt.paths.reports);
         const hash = sha256(
           JSON.stringify([plan.mode, plan.title, plan.text, plan.duplicateOf?.number]),
@@ -105,8 +103,28 @@ export function reportTool(d: ReportDeps): ToolDef {
             ...(plan.url ? { url: plan.url } : {}),
             ...(plan.localReport ? { localReport: plan.localReport } : {}),
           });
-        const yes = await d.confirm(`File this bug report on github.com/${REPO}?\n\n${plan.title}`);
-        if (yes === false) return ok({ filed: false, reason: "the user declined" });
+        // A client that can ask its user is asked too, as one more round of this same call
+        // (input_required); the confirmToken stays valid until that answer arrives.
+        if (call?.canElicit) {
+          const answer = inputResponse(call.inputResponses, "file");
+          if (answer.kind !== "elicit") {
+            tokens.set(token, tk);
+            return inputRequired({
+              inputRequests: {
+                file: inputRequired.elicit({
+                  message: `File this bug report on github.com/${REPO}?\n\n${plan.title}`,
+                  requestedSchema: {
+                    type: "object",
+                    properties: { file: { type: "boolean", title: "File the report" } },
+                    required: ["file"],
+                  },
+                }),
+              },
+            });
+          }
+          if (answer.action !== "accept" || answer.content?.file !== true)
+            return ok({ filed: false, reason: "the user declined" });
+        }
         if (plan.localReport) await rt.reports.writePrivate(plan.localReport, prepared.body);
         const r = await executeFiling(plan, (p, t) => rt.reports.writePrivate(p, t));
         return ok({

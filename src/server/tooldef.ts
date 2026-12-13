@@ -1,5 +1,19 @@
-import type { CallToolResult, ToolAnnotations } from "@modelcontextprotocol/sdk/types.js";
+import type {
+  CallToolResult,
+  InputRequiredResult,
+  ToolAnnotations,
+} from "@modelcontextprotocol/server";
+import type { ClientInfo } from "../debug/assemble.ts";
 import { McpaError, toMcpaError } from "../errors.ts";
+
+/** What a tool call knows about its caller, whichever protocol revision it speaks. */
+export interface CallContext {
+  client?: ClientInfo;
+  /** The client can ask its user a question (MCP elicitation). */
+  canElicit: boolean;
+  /** Answers to questions this tool asked in an earlier round (2026-07-28 input_required). */
+  inputResponses?: Record<string, unknown>;
+}
 
 export interface ToolDef {
   name: string;
@@ -8,7 +22,10 @@ export interface ToolDef {
   inputSchema: Record<string, unknown>;
   outputSchema?: Record<string, unknown>;
   annotations?: ToolAnnotations;
-  run(args: Record<string, unknown>): Promise<CallToolResult>;
+  run(
+    args: Record<string, unknown>,
+    call?: CallContext,
+  ): Promise<CallToolResult | InputRequiredResult>;
 }
 
 export function ok(structured: Record<string, unknown>, text?: string): CallToolResult {

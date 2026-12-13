@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
-import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import type { Client } from "@modelcontextprotocol/client";
 import { type E2E, makeE2E } from "./e2e-env.ts";
 import { fixtureManifest } from "./helpers.ts";
 import { connect } from "./mcp-client.ts";

@@ -17,6 +17,13 @@ bunx %%package%% login                          # log in once; --from dia|chrome
 bunx %%package%% eval                           # prove the tools work on your account
 ```
 
+To run it as an HTTP server that clients sign in to (OAuth; you approve each client with the code the server prints):
+
+```sh
+bunx %%package%% serve --http --port 7341
+claude mcp add --transport http %%bin%% http://127.0.0.1:7341/mcp
+```
+
 ## Tools
 
 _Filled in when the tools are built and verified._

@@ -10,6 +10,7 @@ Design and rules live in [SPEC](SPEC.md); the why lives in [decisions](decisions
 - [Tool status](#tool-status)
 - [Login and session](#login-and-session)
 - [Bug report](#bug-report)
+- [HTTP client sign-in](#http-client-sign-in)
 - [Release](#release)
 
 ## Build a site package
@@ -154,6 +155,33 @@ sequenceDiagram
 - A wrong, reused or stale token gives `REPORT_UNCONFIRMED`; a live secret in the text gives `REPORT_BLOCKED`.
 - Code: [`src/server/report-tool.ts`](../src/server/report-tool.ts), [`src/debug/`](../src/debug/), [`src/redact.ts`](../src/redact.ts).
 - Tests: [`test/report.e2e.test.ts`](../test/report.e2e.test.ts).
+
+## HTTP client sign-in
+
+An MCP client connects to `serve --http` for the first time (SPEC §15, [0024](decisions/0024-http-serving-needs-oauth-and-the-users-approval.md)).
+
+```mermaid
+sequenceDiagram
+  participant C as MCP client
+  participant S as serve --http
+  participant U as user in the browser
+  C->>S: POST /mcp without a token
+  S-->>C: 401, resource_metadata and scope="read"
+  C->>S: GET protected resource and authorization server metadata
+  C->>S: POST /register, or a client_id metadata URL
+  C->>U: open /authorize with PKCE S256, state and resource
+  U->>S: approval code from the server's terminal, Approve
+  S-->>C: redirect with code, state and iss
+  C->>S: POST /token with the code_verifier
+  S-->>C: access token for /mcp, rotating refresh token
+  C->>S: POST /mcp with the bearer token
+  S-->>C: tools, results and listen streams
+```
+
+- A tool that is not read-only, called with a read token, gets 403 `insufficient_scope` with `scope="read write"`; the client asks the user again.
+- A browser `Origin` or a `Host` that is not the server's own gets 403 before anything else.
+- Code: [`src/server/http.ts`](../src/server/http.ts), [`src/server/oauth.ts`](../src/server/oauth.ts).
+- Tests: [`test/http.e2e.test.ts`](../test/http.e2e.test.ts).
 
 ## Release
 

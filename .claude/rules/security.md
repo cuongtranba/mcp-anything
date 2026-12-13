@@ -5,6 +5,8 @@ paths:
   - "src/auth/**"
   - "src/browser/**"
   - "src/probe/**"
+  - "src/server/http.ts"
+  - "src/server/oauth.ts"
 ---
 
 # Security-sensitive code
@@ -15,3 +17,4 @@ paths:
 - Every agent-browser spawn gets mcp-anything's own config file and namespace, and the encryption key at daemon launch. Never inherit the user's `~/.agent-browser/config.json`.
 - Builder actions stay allowlisted: no eval passthrough, network routing, cookie or state commands.
 - Add a redaction test with planted secrets for any new output path.
+- HTTP serving (SPEC §15): never accept a token this server did not issue, never store a token unhashed, never log one, and keep `--no-auth` loopback-only.

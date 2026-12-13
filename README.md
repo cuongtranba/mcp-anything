@@ -83,6 +83,8 @@ bunx @cuongtran001/mcp-anything doctor
 | --- | --- |
 | `<url> [options]` | Create a site package for a website and open your agent in it (above). |
 | `serve [--all] [--no-builder] [--debug]` | The MCP server (stdio). `--debug` writes redacted traces to `~/.mcp-anything/traces`. |
+| `serve --http [--port 7331] [--host …] [--public-url https://…]` | The same server over MCP Streamable HTTP at `/mcp`, with OAuth: each client signs in, and you approve it in the browser with the approval code the server prints. |
+| `clients [revoke <id>\|all]` | List the HTTP clients you approved, or revoke their access. |
 | `install --client …` / `doctor` | Set up a client / check agent-browser, Chrome, the keychain and saved state. |
 | `login` / `logout <site>` | Save or delete a site's encrypted session. |
 | `trust <site>` | Review a user manifest's origins, write tools and page scripts, then trust it. |
@@ -90,6 +92,19 @@ bunx @cuongtran001/mcp-anything doctor
 | `report [<id>] [--dry-run]` | Preview a redacted bug report for a failed call and file it only after you answer `y`. |
 
 A site package's command takes the same subcommands without the site argument, and has no `trust` (its manifest ships with it).
+
+### Over HTTP
+
+`serve --http` speaks MCP 2026-07-28 (stateless, with `subscriptions/listen` for tool list changes) and the 2025 revisions (sessions, a GET event stream, resumable SSE). It listens on `127.0.0.1:7331`, refuses other hosts and browser origins, and accepts only OAuth tokens it issued itself:
+
+```sh
+bunx @cuongtran001/mcp-anything serve --http
+# mcp-anything is serving MCP over HTTP at http://127.0.0.1:7331/mcp
+# Approval code for new MCP clients: K7QM-2XPA
+claude mcp add --transport http mcp-anything http://127.0.0.1:7331/mcp
+```
+
+When the client connects, your browser opens a consent page: check the client and the access it asks for (`read` for read-only tools, `write` for tools that act for you), type the approval code and approve. Tokens are stored only as hashes; `clients revoke all` ends every client's access. Details: [SPEC §15](docs/SPEC.md#15-http-transport-and-authorization).
 
 ### Bug reports
 

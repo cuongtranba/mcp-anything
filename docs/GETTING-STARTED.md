@@ -106,9 +106,22 @@ Inside a site package, run `bun bin/serve.ts <command>`. For a published package
 | `eval [--tools a,b] [--writes] [--drift]` | Re-prove tools; `--drift` re-runs only the ones that broke. |
 | `logout` | Delete the saved session. |
 | `report [<id>]` | Preview a redacted bug report for a failed call; it is filed only if you answer `y`. |
+| `serve --http [--port N]` | Run the server over HTTP with OAuth sign-in (see above). |
+| `clients [revoke <id>\|all]` | List or revoke the HTTP clients you approved. |
 | `doctor` | Check the setup. |
 
 A tool is offered to your agent only once it is `verified` (or `degraded`, which still works through its fallback). Tools that are `failing` stay hidden until `eval` passes again.
+
+### Serve over HTTP instead of stdio
+
+Your client starts a stdio server itself. To run one server that several clients share, or to reach it from a client that only speaks HTTP, run it yourself:
+
+```sh
+bunx github:cuongtranba/mcp-reddit serve --http --port 7341
+claude mcp add --transport http mcp-reddit http://127.0.0.1:7341/mcp
+```
+
+The first time a client connects, your browser shows a consent page. Type the **approval code** the server printed, and approve. A client that asks only for `read` is asked again (`write`) the first time it uses a tool that posts or deletes. `clients` lists the approved clients; `clients revoke all` ends their access. Give each server its own `--port`.
 
 ## 5. Troubleshooting
 
@@ -124,6 +137,8 @@ A tool is offered to your agent only once it is `verified` (or `degraded`, which
 | `doctor`: plaintext browser state | A login was saved without encryption. | Delete the file it names, then `login` again. |
 | `login --from dia` hangs | Dia is waiting for you to allow the debugging connection, or the screen is locked. | Unlock the screen and accept the prompt in Dia. |
 | A Google login import does not take | Google ignores imported cookies in some cases. | Use `login` with a window, or keep the tools read-only. |
+| HTTP: "That approval code is wrong" | The code changes on every `serve --http` start, and after 5 wrong tries. | Use the latest code in the server's terminal. |
+| HTTP: 403 from `/mcp` | The request came from a web page or a host name that is not the server's own. | Connect with an MCP client to `http://127.0.0.1:<port>/mcp`. |
 
 Still stuck? A failed call returns a `reportId`. Run `report <reportId>` to see a bug report with secrets and personal data removed, and file it if you want.
 

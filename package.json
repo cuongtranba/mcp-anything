@@ -1,6 +1,6 @@
 {
   "name": "@cuongtran001/mcp-anything",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Turn any website into your own MCP server through your own logged-in browser session (agent-browser): the engine, CLI and builder behind mcp-anything site packages.",
   "license": "Apache-2.0",
   "type": "module",
@@ -46,12 +46,13 @@
     "smoke": "bun run scripts/smoke-pack.ts"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@modelcontextprotocol/server": "^2.5.0",
     "ajv": "^8.20.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.11",
+    "@modelcontextprotocol/client": "^2.5.0",
     "@types/bun": "^1.4.5",
     "typescript": "^7.0.2"
   }

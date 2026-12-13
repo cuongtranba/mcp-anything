@@ -20,6 +20,7 @@ Commands, run from this folder:
 bun bin/serve.ts login --from dia      # reuse the login of a browser you are signed in to (or: login, for a window)
 bun bin/serve.ts eval                  # read evals; --writes also runs write evals (they post, then clean up)
 bun bin/serve.ts sites                 # login state and each tool's status
+bun bin/serve.ts serve --http          # the same server over HTTP at /mcp, with OAuth sign-in
 bun run check                          # the manifest validates
 ```
 

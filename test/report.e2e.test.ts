@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import { chmod, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import type { Client } from "@modelcontextprotocol/client";
 import { AgentBrowser } from "../src/index.ts";
 import { type E2E, makeE2E, TEST_KEY } from "./e2e-env.ts";
 import { fixtureManifest } from "./helpers.ts";

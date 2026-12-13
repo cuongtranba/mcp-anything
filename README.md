@@ -16,6 +16,15 @@ That one command creates a **site package** for the site (`./mcp-web-com`) and o
 
 > **Status:** 0.2.0, early. See [CHANGELOG.md](CHANGELOG.md), [docs/SPEC.md](docs/SPEC.md) and [docs/PLAN.md](docs/PLAN.md).
 
+## Documentation
+
+All docs are indexed in [docs/README.md](docs/README.md).
+
+- **Use it:** [Getting started](docs/GETTING-STARTED.md), then the commands below.
+- **Build a site:** run `mcp-anything <url>`; your agent follows the [builder skill](skill/SKILL.md).
+- **Contribute:** [Contributing](docs/contributing.md), the [design (SPEC)](docs/SPEC.md), [lifecycle flows](docs/flows.md), [decisions](docs/decisions/README.md) and the [glossary](docs/glossary.md).
+- **Agents working on this repo:** start at [AGENTS.md](AGENTS.md).
+
 ## ⚠️ Read before use
 
 Automating a website with your own account may break its terms of service (Meta, Google and Reddit all restrict automated access), and **can get your account restricted or banned**. mcp-anything is a personal, local tool. It acts as you at human speed, stops at the first security challenge, and never tries to bypass bot protection. You are responsible for how you use it.
@@ -87,6 +96,8 @@ A site package's command takes the same subcommands without the site argument, a
 A failed call returns a `reportId`. `mcpa_report` (or `report <id>`) shows the exact redacted text first. Cookies, tokens, personal data and response bodies are removed, and a report that still contains a live cookie or token value is blocked. Nothing is filed until you confirm. Filing uses `gh` when it is logged in, or opens a prefilled GitHub issue page.
 
 ## Development
+
+See [docs/contributing.md](docs/contributing.md) for the full workflow: finding precedent, recording decisions, which docs to update, and checks.
 
 ```sh
 bun install

@@ -145,4 +145,4 @@ Still stuck? A failed call returns a `reportId`. Run `report <reportId>` to see 
 | `~/.mcp-anything/sites/<id>/` | Manifests built without a site package. |
 | `<site package>/manifest.json` | The site's tools. |
 
-More detail: [README](../README.md), [SPEC](SPEC.md) (how it works) and the [builder skill](../skill/SKILL.md) (what the agent follows).
+More detail: [README](../README.md), [SPEC](SPEC.md) (how it works), the [builder skill](../skill/SKILL.md) (what the agent follows), the [glossary](glossary.md) (the words used here) and the [docs index](README.md).

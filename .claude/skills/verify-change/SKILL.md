@@ -11,4 +11,4 @@ description: Run mcp-anything's gates on the current tree and report the real re
 4. If `template/`, `package.json` `files`, `src/cli.ts` or `src/scaffold.ts` changed: `bun run smoke`.
 5. If a test fails only in the full run, rerun that file alone and the full suite on `HEAD` in a temporary worktree before concluding anything; full-suite-only failures are usually real interactions.
 6. Report: the commands run, pass/fail counts copied from the output, and anything skipped or failing. Don't call the change done unless every gate passed on this tree.
-7. Docs: SPEC, CHANGELOG, README, GETTING-STARTED, `skill/SKILL.md` and `template/AGENTS.md` are updated when user-visible behaviour changed.
+7. Docs: SPEC, CHANGELOG, README, GETTING-STARTED, `skill/SKILL.md` and `template/AGENTS.md` are updated when user-visible behaviour changed; `docs/flows.md` when a flow's steps changed; a new ADR in `docs/decisions/` for a new decision; `docs/glossary.md` for a new term. If any `.md` changed, check its relative links, anchors and Mermaid (`docs/contributing.md` "Check docs").

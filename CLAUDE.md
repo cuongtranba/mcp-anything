@@ -2,6 +2,6 @@
 
 ## Claude Code
 
-- Path-scoped rules in `.claude/rules/` load when you touch matching files: manifest schema, template and scaffold, tests, and security-sensitive code.
+- Path-scoped rules in `.claude/rules/` load when you touch matching files: manifest schema, template and scaffold, tests, security-sensitive code, and docs.
 - Project skills: `verify-change` before any commit, `release` for a version, `mcp-anything` to build or repair a site with the builder tools, `agent-browser` for the browser CLI.
 - `.claude/settings.json` allows the read-only and gate commands; tagging asks first, and reading saved browser state or HAR files is denied.

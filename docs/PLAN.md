@@ -30,7 +30,7 @@ A typed wrapper over `agent-browser --json` with its own config file, namespace 
 **Check (e2e):** fixture tools return the expected structured output through `request`; the CSRF write succeeds through a token; the signed endpoint fails its request and is served by `ui` (the result reports `strategy: "ui"`); the expiry toggle gives `SESSION_EXPIRED`; after the challenge page, every call fails fast with `CHALLENGE_REQUIRED` until the site is logged in again; a write that times out after submitting returns `OUTCOME_UNKNOWN` and the fixture records only one write.
 
 ### M4 — Runtime MCP server
-`serve` loads bundled and user manifests and enforces trust. It registers `<site>_<tool>` with input and output schemas and annotations, adds `mcpa_sites`, `mcpa_login`, `mcpa_logout` and `mcpa_eval`, handles exposure by status, and sends `list_changed`.
+`serve` loads user manifests (in 0.1.0 also bundled ones, moved out in M11) and enforces trust. It registers `<site>_<tool>` with input and output schemas and annotations, adds `mcpa_sites`, `mcpa_login`, `mcpa_logout` and `mcpa_eval`, handles exposure by status, and sends `list_changed`.
 **Check (e2e via the MCP SDK client over stdio):** `tools/list` shows the fixture tools with correct annotations and schemas; `tools/call` returns `structuredContent` that validates against the output schema; an untrusted manifest isn't served until `mcp-anything trust`; unverified tools are hidden without `--all`.
 
 ### M5 — Probe, capture, builder tools, skill
@@ -69,3 +69,7 @@ Version, changelog, README quick start (`bunx @cuongtran001/mcp-anything install
 ## Test policy (applies throughout)
 
 No mocks. Every end-to-end test uses the real agent-browser, a real local fixture site and the real MCP SDK client. Tests import the package entry point or spawn the CLI. Each test protects a shipped promise: manifest contract, injection-safe templates, secret handling, write safety, auth lifecycle, eval status, or report redaction and dedupe. Live sites are never hit in CI.
+
+### M11 — Engine and template; one repo per site (0.2.0)
+`mcp-anything <url>` scaffolds a site package from `template/` and opens the user's agent in it; `runSite` gives a site package the whole CLI for its one site; the Reddit, Facebook and Google Maps manifests move to `cuongtranba/mcp-reddit`, `mcp-facebook` and `mcp-google-maps` (SPEC §14).
+**Check:** `test/site-package.e2e.test.ts` (a scaffolded package's builder writes its `manifest.json`, its server then serves only that site, and `install` adds it as its own MCP server); `bun run smoke` scaffolds from the packed tarball with every template file present; each site repo's `bun run check` passes in CI against the published 0.2.0, and its package serves its tools with `bunx`.

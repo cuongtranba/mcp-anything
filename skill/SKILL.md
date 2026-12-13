@@ -5,7 +5,12 @@ description: Build, repair or extend an MCP server for any website with mcp-anyt
 
 # Build an MCP server for a website with mcp-anything
 
-You are the brain. mcp-anything drives the browser, records traffic and runs tools; you decide what the tools are, how each one works and how to prove it. Everything ends up in one **manifest** (`~/.mcp-anything/sites/<id>/manifest.json`), which `mcp-anything serve` turns into MCP tools named `<site>_<tool>`.
+You are the brain. mcp-anything drives the browser, records traffic and runs tools; you decide what the tools are, how each one works and how to prove it. Everything ends up in one **manifest**, which the server turns into MCP tools named `<site>_<tool>`.
+
+Where the manifest lives:
+
+- **In a site package** (the usual case, created by `mcp-anything <url>`; see its `AGENTS.md`): `builder_write` writes `manifest.json` in the package, and the package's own command (`bun bin/serve.ts …`, later `bunx <package> …`) serves, logs in and evals that one site.
+- **Without a package** (`mcp-anything serve`): `builder_write` writes `~/.mcp-anything/sites/<id>/manifest.json`, served by mcp-anything itself.
 
 ## Ground rules
 
@@ -17,7 +22,7 @@ You are the brain. mcp-anything drives the browser, records traffic and runs too
 ## The loop
 
 1. **Agree on goals.** List the tools the user wants (for example: search posts, read a post with comments, comment, delete a comment). Keep each tool small and single-purpose.
-2. **Log in.** If the site needs an account, call `builder_probe_start` with `headed: true` and ask the user to log in in the window that opens. Wait until they say they are done before your first `builder_act`: a headed probe starts recording at that first action, so the login itself is never recorded.
+2. **Log in.** If the user is already signed in to the site in their own browser, reuse that login: the CLI's `login --from dia|chrome` (or `builder_probe_start` and `mcpa_login` with `importFrom`) imports it, with no password typed anywhere. Otherwise call `builder_probe_start` with `headed: true` and ask the user to log in in the window that opens. Wait until they say they are done before your first `builder_act`: a headed probe starts recording at that first action, so the login itself is never recorded.
 3. **Probe each goal twice.** With `builder_act`, perform every flow as a user would, twice with different inputs (two searches, two posts). Use refs from the latest snapshot (`{"ref":"@e3"}`) while exploring.
 4. **Read the catalogue.** `builder_probe_stop` (with `saveLogin: true` if the user logged in during the probe) returns endpoints grouped into templates, with:
    - `inputs`: parameters that carried what you typed, which become tool inputs,
@@ -88,3 +93,18 @@ Rules worth remembering:
 - Every `write` tool needs an eval with `cleanup` (usually its delete tool) and ideally a `verify` read. A `destructive` tool is covered by being another eval's cleanup.
 - GraphQL sites often send `variables` as a JSON string inside a form body: `"body": { "form": { "doc_id": "123", "variables": { "json": { "id": "{{id}}" } } } }`.
 - Responses that start with `)]}'` use `"response": { "format": "json-xssi" }`.
+
+## Lessons from real sites
+
+These come from building the Reddit, Facebook and Google Maps packages against live accounts.
+
+- **Logins.** Importing a login from the user's browser works for most sites, but not all: a Google import carried 105 cookies and Maps still showed "Sign in". When an import does not take, fall back to a headed login, or build read-only tools that need no account.
+- **Pushback.** After many probes Reddit refused page loads for about 20 minutes. The engine stops with `RATE_LIMITED` on a 429 or a refused page. Stop, tell the user and wait; never retry in a loop.
+- **Inputs.** React forms may ignore `fill`: use `type` (real keystrokes) when a button stays disabled, and wait for the submit button to enable (about a second on Reddit) before clicking it. When a role name matches several buttons ("Comment"), add `"exact": true`.
+- **Long lists.** Results often load as you scroll (Reddit search loads 7 at a time). Scroll inside `extract.js` until you have `limit` items.
+- **Previews.** Builder previews shorten arrays to 2 items. Check counts before you decide results are missing.
+- **Hidden links.** Facebook fills in a post's permalink only when its timestamp link is focused: call `.focus()` on it inside `extract.js`. Dispatched hover events are not enough.
+- **Localized UI.** Labels follow the account's language (Facebook in Vietnamese: "Chuyển vào thùng rác" for Move to trash, "Xong" for Done). Prefer structure, `testid` and `css` over English text, or match every language the user's account uses.
+- **Page scripts cannot fetch.** When a flow needs another page, add an `open` step instead of a `fetch` in `extract.js`.
+- **Ambiguous writes.** When a write ends without a clear result, it may still have posted. Look for it with a read tool (or an independent page such as Facebook's activity log) and clean it up before you try again. Guard risky writes, for example refuse to press Post unless the audience reads "Only me".
+- **Nothing personal in manifests.** No usernames, profile ids or post ids. Use `{{account.x}}` and `{{result.x}}` in evals, and scan the diff before committing.

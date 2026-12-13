@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.0 — 2026-12-13
+
+mcp-anything becomes the engine and template; each site lives in its own repo.
+
+- **`mcp-anything <url>`:** creates a site package for a website (`./mcp-<site>`, from `template/`), runs `bun install` and opens Claude Code or Codex there with the build task. `--goals`, `--agent`, `--id`, `--name`, `--dir`, `--no-install`.
+- **Site packages:** `runSite(dir)` gives a package the whole CLI (`serve`, `install`, `login`, `logout`, `sites`, `eval`, `report`, `doctor`) for its one site. Its manifest is trusted as part of the package, `install` adds the package as its own MCP server, `serve` hides the builder unless `--builder` is given, and `builder_write` writes the package's `manifest.json`.
+- **Breaking:** the bundled Reddit, Facebook and Google Maps manifests moved to [mcp-reddit](https://github.com/cuongtranba/mcp-reddit), [mcp-facebook](https://github.com/cuongtranba/mcp-facebook) and [mcp-google-maps](https://github.com/cuongtranba/mcp-google-maps). `mcp-anything serve` now serves only the manifests in `~/.mcp-anything/sites`. Saved logins are shared, so a package uses the session you already have.
+- **Skill:** lessons from building those three sites on live accounts (imported logins, site pushback, React inputs, lazy lists, localized UI, ambiguous writes).
+
 ## 0.1.0 — 2026-12-13
 
 First release.

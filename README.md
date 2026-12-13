@@ -1,12 +1,18 @@
 # mcp-anything
 
-Make your own MCP server for any website, including sites with no public API or none you can get, through **your own logged-in browser session**.
+Turn any website into **your own MCP server**, including sites with no public API or none you can get, through **your own logged-in browser session**.
 
-- Reddit no longer creates new API apps, Facebook removed personal-profile access from its API in 2018, and Google has no official Search or Maps MCP. mcp-anything reaches them the way you do: through the website.
+```sh
+bunx @cuongtran001/mcp-anything https://web.com
+```
+
+That one command creates a **site package** for the site (`./mcp-web-com`) and opens your agent (Claude Code or Codex) in it. Your agent probes the site with mcp-anything's builder tools, writes the site's manifest and proves each tool with evals. The result is a small repo that anyone can install as its own MCP server: `bunx mcp-web-com install --client claude-code`.
+
+- Reddit no longer creates new API apps, Facebook removed personal-profile access from its API in 2018, and Google has no official Search or Maps MCP. mcp-anything reaches sites like these the way you do: through the website.
 - It drives the site with [agent-browser](https://github.com/vercel-labs/agent-browser), replays the site's own requests when they are stable, and falls back to driving the UI when they are not.
-- Your own agent (Claude Code, Kanna, Cursor) does the thinking through mcp-anything's *builder* tools and skill. No LLM API key is needed.
+- Your own agent does the thinking through mcp-anything's *builder* tools and skill. No LLM API key is needed.
 
-> **Status:** 0.1.0, early. Bundled sites: Reddit, Google Maps (read-only) and Facebook. See [CHANGELOG.md](CHANGELOG.md), [docs/SPEC.md](docs/SPEC.md) and [docs/PLAN.md](docs/PLAN.md).
+> **Status:** 0.2.0, early. See [CHANGELOG.md](CHANGELOG.md), [docs/SPEC.md](docs/SPEC.md) and [docs/PLAN.md](docs/PLAN.md).
 
 ## ⚠️ Read before use
 
@@ -19,27 +25,52 @@ Your cookies and tokens never leave your machine. The browser state is stored en
 - [Bun](https://bun.sh) ≥ 1.4
 - [agent-browser](https://github.com/vercel-labs/agent-browser) ≥ 0.37 (`npm i -g agent-browser && agent-browser install`)
 
-## Install
+## Site packages
+
+mcp-anything is the engine, the CLI and the builder. Each site lives in its own repo, a **site package**: one `manifest.json` plus a one-line command that runs mcp-anything for that site.
+
+| Package | Site | Tools |
+| --- | --- | --- |
+| [mcp-reddit](https://github.com/cuongtranba/mcp-reddit) | Reddit | search, read posts, post, comment, delete |
+| [mcp-facebook](https://github.com/cuongtranba/mcp-facebook) | Facebook (your profile) | list your posts, post (Only me), delete |
+| [mcp-google-maps](https://github.com/cuongtranba/mcp-google-maps) | Google Maps | search places, read a place (read-only, no login) |
+
+Using a site package:
 
 ```sh
-bunx @cuongtran001/mcp-anything install --client claude-code --skill   # or claude-desktop, cursor, print
+bunx <package> install --client claude-code   # or claude-desktop, cursor, print: adds the package as its own MCP server
+bunx <package> login                          # log in once; --from dia|chrome reuses a browser you are signed in to
+bunx <package> eval                           # prove the tools work on your account (--writes also posts and cleans up)
+```
+
+## Build one for a new site
+
+```sh
+bunx @cuongtran001/mcp-anything https://web.com [--goals "search posts, read a post"] [--agent claude|codex|none]
+```
+
+| Option | Default |
+| --- | --- |
+| `--id <site>` | from the host: `web-com` |
+| `--name <package>` | `mcp-<site>` |
+| `--dir <dir>` | `./mcp-<site>` |
+| `--agent claude\|codex\|none` | Claude Code if installed, else Codex, else none (prints the task to give your agent) |
+| `--no-install` | runs `bun install` in the new package |
+
+The package holds `AGENTS.md` (how to work in it), the builder skill, a `.mcp.json` that runs the package's server with the builder tools, a manifest test, CI and a release workflow. Inside it, `bun bin/serve.ts login|eval|sites|serve` work on that one site.
+
+## Without a package
+
+`mcp-anything serve` still serves manifests kept in `~/.mcp-anything/sites/<id>/`, which is where the builder writes when it runs outside a site package (the `build-site` prompt or the skill, installed with `install --skill`).
+
+```sh
+bunx @cuongtran001/mcp-anything install --client claude-code --skill
 bunx @cuongtran001/mcp-anything doctor
 ```
 
-`install` adds one `mcp-anything` entry to the client's MCP config (`bunx @cuongtran001/mcp-anything serve`), backs up a JSON config before it changes it, and leaves every other entry alone. `--skill` also copies the builder skill to `~/.claude/skills/mcp-anything/`.
-
-## Use
-
-```sh
-mcp-anything login reddit        # log in once in a browser window; the session is saved encrypted
-mcp-anything sites               # sites, login state and tool status
-mcp-anything eval reddit         # prove the tools work (read evals; --writes also posts and cleans up)
-```
-
-To add a site, ask your agent to build it: the `build-site` prompt (or the skill) walks it through probing the site, writing a manifest and proving each tool with evals. User-built manifests are served once they are trusted (`mcp-anything trust <site>`) and their tools pass evals.
-
 | Command | What it does |
 | --- | --- |
+| `<url> [options]` | Create a site package for a website and open your agent in it (above). |
 | `serve [--all] [--no-builder] [--debug]` | The MCP server (stdio). `--debug` writes redacted traces to `~/.mcp-anything/traces`. |
 | `install --client …` / `doctor` | Set up a client / check agent-browser, Chrome, the keychain and saved state. |
 | `login` / `logout <site>` | Save or delete a site's encrypted session. |
@@ -47,25 +78,28 @@ To add a site, ask your agent to build it: the `build-site` prompt (or the skill
 | `eval <site> [--tools a,b] [--writes] [--drift]` | Run evals and update tool status. |
 | `report [<id>] [--dry-run]` | Preview a redacted bug report for a failed call and file it only after you answer `y`. |
 
+A site package's command takes the same subcommands without the site argument, and has no `trust` (its manifest ships with it).
+
 ### Bug reports
 
-A failed call returns a `reportId`. `mcpa_report` (or `mcp-anything report <id>`) shows the exact redacted text first. Cookies, tokens, personal data and response bodies are removed, and a report that still contains a live cookie or token value is blocked. Nothing is filed until you confirm. Filing uses `gh` when it is logged in, or opens a prefilled GitHub issue page.
+A failed call returns a `reportId`. `mcpa_report` (or `report <id>`) shows the exact redacted text first. Cookies, tokens, personal data and response bodies are removed, and a report that still contains a live cookie or token value is blocked. Nothing is filed until you confirm. Filing uses `gh` when it is logged in, or opens a prefilled GitHub issue page.
 
 ## Development
 
 ```sh
 bun install
 bun run check   # biome format + lint, tsc, bun test
+bun run smoke   # pack the package, serve it with bunx, and scaffold a site package from the tarball
 ```
 
-The repo ships the [agent-browser skill](https://skills.sh/vercel-labs/agent-browser) for Claude Code in `.claude/skills/agent-browser/`, pinned in `skills-lock.json`. Update it with `npx skills update agent-browser -p`.
+`template/` is what `mcp-anything <url>` copies (files named `_x` become `.x`, and `%%name%%` placeholders are filled in). The repo ships the [agent-browser skill](https://skills.sh/vercel-labs/agent-browser) for Claude Code in `.claude/skills/agent-browser/`, pinned in `skills-lock.json`. Update it with `npx skills update agent-browser -p`.
 
 ### Releasing
 
 Releases are published to npm by [`.github/workflows/release.yml`](.github/workflows/release.yml) through npm trusted publishing, so no npm token exists. Set `version` in `package.json`, add a `CHANGELOG.md` entry, merge to `main`, then push a matching tag:
 
 ```sh
-git tag v0.1.1 && git push origin v0.1.1
+git tag v0.2.0 && git push origin v0.2.0
 ```
 
 The workflow checks that the tag matches the version, runs `bun run check` and the pack smoke test, then runs `npm publish`, which adds a provenance statement.

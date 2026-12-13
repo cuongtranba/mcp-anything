@@ -141,7 +141,8 @@ export class AgentBrowser {
   /**
    * A connect failure means the command never reached the daemon (for example while a closed
    * session's daemon is still shutting down), so retrying it cannot repeat an action. The same
-   * holds when agent-browser reports a daemon that started concurrently and asks for a retry.
+   * holds when agent-browser reports a daemon that started concurrently and asks for a retry, or
+   * one that exited during startup.
    */
   private async spawn<T>(session: string, args: string[], name: string, o: CmdOptions): Promise<T> {
     for (let attempt = 0; ; attempt++) {
@@ -151,7 +152,9 @@ export class AgentBrowser {
         if (
           attempt >= 4 ||
           !(e instanceof McpaError) ||
-          !/Failed to connect|Connection refused|started concurrently/i.test(e.message)
+          !/Failed to connect|Connection refused|started concurrently|exited during startup/i.test(
+            e.message,
+          )
         )
           throw e;
         await Bun.sleep(250 * (attempt + 1));

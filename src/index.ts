@@ -1,3 +1,9 @@
+export { runAuthCheck } from "./auth/check.ts";
+export { getStateKey } from "./auth/keys.ts";
+export { Sessions, type SiteProfile } from "./auth/sessions.ts";
+export { AgentBrowser, type DriverOptions, type LaunchOptions } from "./browser/driver.ts";
+export { SiteLimiter } from "./browser/limiter.ts";
+export { type ErrorClass, McpaError } from "./errors.ts";
 export {
   Manifest,
   type ManifestInput,
@@ -9,4 +15,5 @@ export {
 export { getPath, select } from "./manifest/select.ts";
 export { type RenderedRequest, renderRequest } from "./manifest/template.ts";
 export { type Issue, type ValidateResult, validateManifest } from "./manifest/validate.ts";
+export { ensureHome, type Paths, pathsFor } from "./paths.ts";
 export { PACKAGE_NAME, VERSION } from "./version.ts";

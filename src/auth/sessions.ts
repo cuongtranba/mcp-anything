@@ -1,0 +1,238 @@
+import { chmod, rm } from "node:fs/promises";
+import { join } from "node:path";
+import type { AgentBrowser, LaunchOptions } from "../browser/driver.ts";
+import { McpaError } from "../errors.ts";
+import type { Manifest } from "../manifest/schema.ts";
+import type { Paths } from "../paths.ts";
+import { runAuthCheck } from "./check.ts";
+
+export type SiteStatus = "active" | "expired" | "challenged";
+
+/** Non-secret facts about a site session, kept in profile/<site>.json. */
+export interface SiteProfile {
+  userAgent?: string;
+  account?: Record<string, unknown>;
+  loggedInAt?: string;
+  status?: SiteStatus;
+  statusReason?: string;
+  statusAt?: string;
+}
+
+const STEALTH_ARGS = ["--disable-blink-features=AutomationControlled"];
+const RESAVE_MS = 5 * 60_000;
+
+/** Owns login, the per-site runtime browser session, and the encrypted state files. */
+export class Sessions {
+  private readonly started = new Set<string>();
+  private readonly lastSaved = new Map<string, number>();
+
+  constructor(
+    readonly browser: AgentBrowser,
+    private readonly p: Paths,
+  ) {}
+
+  runtimeSession(siteId: string): string {
+    return `mcpa-${siteId}`;
+  }
+
+  loginSession(siteId: string): string {
+    return `mcpa-login-${siteId}`;
+  }
+
+  stateFile(siteId: string): string {
+    return join(this.p.state, `${siteId}.json`);
+  }
+
+  encryptedStateFile(siteId: string): string {
+    return `${this.stateFile(siteId)}.enc`;
+  }
+
+  async hasState(siteId: string): Promise<boolean> {
+    return Bun.file(this.encryptedStateFile(siteId)).exists();
+  }
+
+  async profile(siteId: string): Promise<SiteProfile> {
+    const f = Bun.file(join(this.p.profile, `${siteId}.json`));
+    return (await f.exists()) ? ((await f.json()) as SiteProfile) : {};
+  }
+
+  async updateProfile(siteId: string, patch: SiteProfile): Promise<SiteProfile> {
+    const next = { ...(await this.profile(siteId)), ...patch };
+    await Bun.write(join(this.p.profile, `${siteId}.json`), `${JSON.stringify(next, null, 2)}\n`);
+    return next;
+  }
+
+  async setStatus(siteId: string, status: SiteStatus, reason?: string): Promise<void> {
+    await this.updateProfile(siteId, {
+      status,
+      statusReason: reason,
+      statusAt: new Date().toISOString(),
+    });
+  }
+
+  /**
+   * Open the login page (headed by default) and wait until the manifest's auth check passes,
+   * then save the encrypted state. Existing state is loaded first so a challenge can be solved.
+   */
+  async login(
+    m: Manifest,
+    o: { headed?: boolean; timeoutMs?: number; pollMs?: number } = {},
+  ): Promise<SiteProfile> {
+    if (!m.auth)
+      throw new McpaError("NOT_FOUND", `${m.site.id} has no auth section; it needs no login`);
+    const id = m.site.id;
+    const session = this.loginSession(id);
+    await this.browser.close(session);
+    const launch: LaunchOptions = { headed: o.headed ?? true, args: STEALTH_ARGS };
+    if (await this.hasState(id)) launch.state = this.encryptedStateFile(id);
+    this.browser.setLaunch(session, launch);
+    await this.browser.cmd(session, ["open", m.auth.loginUrl]);
+    const deadline = Date.now() + (o.timeoutMs ?? 10 * 60_000);
+    const origins = new Set(m.site.origins.map((x) => new URL(x).origin));
+    try {
+      while (Date.now() < deadline) {
+        const url = await this.browser.url(session).catch(() => "");
+        if (url && origins.has(safeOrigin(url)) && !matchesAny(url, m.auth.challenge.urlPatterns)) {
+          const check = await runAuthCheck(this.browser, session, m).catch(() => ({
+            ok: false,
+            account: undefined,
+          }));
+          if (check.ok) {
+            const ua = await this.browser.evaluate<string>(session, "navigator.userAgent");
+            await this.saveFrom(id, session);
+            await this.browser.close(this.runtimeSession(id));
+            this.started.delete(id);
+            return this.updateProfile(id, {
+              userAgent: ua.replace("HeadlessChrome", "Chrome"),
+              account: check.account,
+              loggedInAt: new Date().toISOString(),
+              status: "active",
+              statusReason: undefined,
+              statusAt: new Date().toISOString(),
+            });
+          }
+        }
+        await Bun.sleep(o.pollMs ?? 2000);
+      }
+      throw new McpaError("LOGIN_TIMEOUT", `login to ${m.site.name} did not finish in time`);
+    } finally {
+      await this.browser.close(session);
+    }
+  }
+
+  /** Make sure the headless runtime session is running with saved state and on a site origin. */
+  async ensure(m: Manifest): Promise<string> {
+    const id = m.site.id;
+    const session = this.runtimeSession(id);
+    const profile = await this.profile(id);
+    if (m.auth?.required && !(await this.hasState(id)))
+      throw new McpaError(
+        "LOGIN_REQUIRED",
+        `not logged in to ${m.site.name}; call mcpa_login with site "${id}"`,
+        {
+          preSend: true,
+        },
+      );
+    if (profile.status === "challenged")
+      throw new McpaError(
+        "CHALLENGE_REQUIRED",
+        `${m.site.name} showed a security challenge; call mcpa_login with site "${id}" and solve it in the window`,
+        { preSend: true },
+      );
+    if (profile.status === "expired")
+      throw new McpaError(
+        "SESSION_EXPIRED",
+        `${m.site.name} session expired; call mcpa_login with site "${id}"`,
+        {
+          preSend: true,
+        },
+      );
+    if (!this.started.has(id)) {
+      const launch: LaunchOptions = { args: STEALTH_ARGS };
+      if (await this.hasState(id)) launch.state = this.encryptedStateFile(id);
+      if (profile.userAgent) launch.userAgent = profile.userAgent;
+      this.browser.setLaunch(session, launch);
+      await this.browser.cmd(session, ["open", m.site.startUrl]);
+      this.started.add(id);
+      this.lastSaved.set(id, Date.now());
+    }
+    return session;
+  }
+
+  /** Navigate back to the start page when the tab has wandered off the site's origins. */
+  async ensureOnOrigin(m: Manifest, session: string): Promise<void> {
+    const origins = new Set(m.site.origins.map((x) => new URL(x).origin));
+    const url = await this.browser.url(session).catch(() => "");
+    if (!origins.has(safeOrigin(url))) await this.browser.cmd(session, ["open", m.site.startUrl]);
+  }
+
+  /** Re-save rotated cookies at most every few minutes. */
+  async maybeResave(m: Manifest): Promise<void> {
+    const id = m.site.id;
+    if (!this.started.has(id) || !(await this.hasState(id))) return;
+    if (Date.now() - (this.lastSaved.get(id) ?? 0) < RESAVE_MS) return;
+    await this.saveFrom(id, this.runtimeSession(id));
+  }
+
+  async logout(siteId: string): Promise<void> {
+    await this.browser.close(this.runtimeSession(siteId));
+    this.started.delete(siteId);
+    await rm(this.encryptedStateFile(siteId), { force: true });
+    await rm(this.stateFile(siteId), { force: true });
+    await this.updateProfile(siteId, {
+      status: undefined,
+      account: undefined,
+      loggedInAt: undefined,
+    });
+  }
+
+  /** Save state of running sessions and close them. */
+  async shutdown(): Promise<void> {
+    for (const id of [...this.started]) {
+      if (await this.hasState(id))
+        await this.saveFrom(id, this.runtimeSession(id)).catch(() => undefined);
+      await this.browser.close(this.runtimeSession(id));
+    }
+    this.started.clear();
+  }
+
+  private async saveFrom(siteId: string, session: string): Promise<void> {
+    const plain = this.stateFile(siteId);
+    await this.browser.cmd(session, ["state", "save", plain]);
+    if (await Bun.file(plain).exists()) {
+      await rm(plain, { force: true });
+      throw new McpaError(
+        "STATE_NOT_ENCRYPTED",
+        "agent-browser wrote plaintext state; refusing to keep it",
+      );
+    }
+    await chmod(this.encryptedStateFile(siteId), 0o600);
+    this.lastSaved.set(siteId, Date.now());
+  }
+}
+
+function safeOrigin(url: string): string {
+  try {
+    return new URL(url).origin;
+  } catch {
+    return "";
+  }
+}
+
+/** Match a URL against glob patterns where ** matches anything and * matches within a segment. */
+export function matchesAny(url: string, patterns: string[]): boolean {
+  return patterns.some((p) => {
+    const re = new RegExp(
+      `^${p
+        .split("**")
+        .map((part) =>
+          part
+            .split("*")
+            .map((s) => s.replace(/[.+?^${}()|[\]\\]/g, "\\$&"))
+            .join("[^/]*"),
+        )
+        .join(".*")}$`,
+    );
+    return re.test(url);
+  });
+}

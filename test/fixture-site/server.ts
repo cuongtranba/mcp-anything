@@ -1,0 +1,235 @@
+/**
+ * A small local website used by the end-to-end tests: login with a session cookie, a JSON search
+ * API, GraphQL, a CSRF-protected write, a per-request signed endpoint, a challenge page and an
+ * expiry switch. Control flags are set through POST /__control.
+ */
+import { createHash, randomBytes } from "node:crypto";
+
+export interface FixtureFlags {
+  challenge: boolean;
+  /** Changes the search API shape (data.items → data.results), so request replay breaks. */
+  drift: boolean;
+  /** Write requests are recorded and then never answered. */
+  hangWrites: boolean;
+}
+
+interface Note {
+  id: string;
+  title: string;
+  body: string;
+}
+
+const SIGN_SECRET = "fixture-signing-secret";
+
+const page = (title: string, body: string, csrf?: string) =>
+  new Response(
+    `<!doctype html><html><head><meta charset="utf-8"><title>${title}</title>${
+      csrf ? `<meta name="csrf-token" content="${csrf}">` : ""
+    }</head><body>${body}</body></html>`,
+    { headers: { "content-type": "text/html; charset=utf-8" } },
+  );
+
+const esc = (s: string) =>
+  s.replace(
+    /[&<>"']/g,
+    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] as string,
+  );
+
+const noteLi = (n: Note) =>
+  `<li class="note" data-id="${esc(n.id)}"><span class="title">${esc(n.title)}</span> <span class="body">${esc(n.body)}</span></li>`;
+
+export interface Fixture {
+  origin: string;
+  flags: FixtureFlags;
+  /** Every write the server accepted, including ones it never answered. */
+  writes: Note[];
+  notes: Map<string, Note>;
+  /** Live session ids (the values of the sid cookie). */
+  sessionIds(): string[];
+  stop(): void;
+}
+
+export function startFixture(): Fixture {
+  const sessions = new Map<string, { user: string; csrf: string }>();
+  const notes = new Map<string, Note>();
+  const usedSigs = new Set<string>();
+  const writes: Note[] = [];
+  const flags: FixtureFlags = { challenge: false, drift: false, hangWrites: false };
+  let seq = 0;
+  for (const [title, body] of [
+    ["Bun is fast", "A JavaScript runtime"],
+    ["Bun test runner", "Jest-compatible tests"],
+    ["Cooking pasta", "Salt the water"],
+  ] as const) {
+    const id = `n${++seq}`;
+    notes.set(id, { id, title, body });
+  }
+  const search = (q: string, limit = 10) =>
+    [...notes.values()]
+      .filter((n) => `${n.title} ${n.body}`.toLowerCase().includes(q.toLowerCase()))
+      .slice(0, limit);
+  const createNote = (title: string, body: string): Note => {
+    const n = { id: `n${++seq}`, title, body };
+    notes.set(n.id, n);
+    writes.push(n);
+    return n;
+  };
+
+  const server = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    async fetch(req) {
+      const url = new URL(req.url);
+      const path = url.pathname;
+      const sid = /(?:^|;\s*)sid=([^;]+)/.exec(req.headers.get("cookie") ?? "")?.[1];
+      const session = sid ? sessions.get(sid) : undefined;
+      const isApi = path.startsWith("/api/") || path === "/graphql";
+
+      if (path === "/__control" && req.method === "POST") {
+        const body = (await req.json()) as Partial<FixtureFlags> & { expire?: boolean };
+        if (body.expire) sessions.clear();
+        Object.assign(flags, { ...body, expire: undefined });
+        return Response.json(flags);
+      }
+      if (path === "/challenge")
+        return page("Security check", "<h1>We detected unusual activity</h1>");
+      if (flags.challenge) {
+        return isApi
+          ? new Response("We detected unusual activity from your account", { status: 403 })
+          : Response.redirect(`${url.origin}/challenge`, 302);
+      }
+
+      if (path === "/login" && req.method === "GET") {
+        return page(
+          "Sign in",
+          `<form method="post" action="/login">
+            <label>Username <input name="username" autocomplete="username"></label>
+            <label>Password <input name="password" type="password"></label>
+            <button type="submit">Sign in</button></form>`,
+        );
+      }
+      if (path === "/login" && req.method === "POST") {
+        const form = await req.formData();
+        const user = String(form.get("username") ?? "");
+        if (!user || form.get("password") !== "pw")
+          return page("Sign in", "<p>Wrong username or password</p>");
+        const id = randomBytes(24).toString("hex");
+        sessions.set(id, { user, csrf: randomBytes(16).toString("hex") });
+        return new Response(null, {
+          status: 303,
+          headers: { location: "/", "set-cookie": `sid=${id}; Path=/; HttpOnly; SameSite=Lax` },
+        });
+      }
+
+      if (!session) {
+        return isApi
+          ? Response.json({ error: "unauthorized" }, { status: 401 })
+          : Response.redirect(`${url.origin}/login`, 302);
+      }
+
+      switch (`${req.method} ${path}`) {
+        case "GET /":
+          return page(
+            "Fixture Notes",
+            `<h1>Hello ${esc(session.user)}</h1>
+             <form action="/search"><input name="q" placeholder="Search notes"><button>Search</button></form>
+             <a href="/new">New note</a>`,
+            session.csrf,
+          );
+        case "GET /search":
+          return page(
+            "Search",
+            `<ul class="results">${search(url.searchParams.get("q") ?? "")
+              .map(noteLi)
+              .join("")}</ul>`,
+            session.csrf,
+          );
+        case "GET /signed-search":
+          return page(
+            "Signed search",
+            `<ul class="results"></ul><script>
+              (async () => {
+                const q = new URLSearchParams(location.search).get("q") ?? "";
+                const ts = String(Date.now()) + Math.random();
+                const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(${JSON.stringify(SIGN_SECRET)} + q + ts));
+                const sig = [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+                const r = await fetch("/api/signed/search?" + new URLSearchParams({ q, ts, sig }));
+                const j = await r.json();
+                const ul = document.querySelector("ul.results");
+                ul.innerHTML = j.data.items.map((n) => '<li class="note" data-id="' + n.id + '"><span class="title"></span> <span class="body"></span></li>').join("");
+                [...ul.children].forEach((li, i) => { li.querySelector(".title").textContent = j.data.items[i].title; li.querySelector(".body").textContent = j.data.items[i].body; });
+                ul.setAttribute("data-ready", "1");
+              })();
+            </script>`,
+            session.csrf,
+          );
+        case "GET /new":
+          return page(
+            "New note",
+            `<form method="post" action="/new"><input type="hidden" name="csrf" value="${session.csrf}">
+              <label>Title <input name="title"></label><label>Body <textarea name="body"></textarea></label>
+              <button type="submit">Save</button></form>`,
+            session.csrf,
+          );
+        case "POST /new": {
+          const form = await req.formData();
+          if (form.get("csrf") !== session.csrf) return new Response("bad csrf", { status: 403 });
+          const n = createNote(String(form.get("title") ?? ""), String(form.get("body") ?? ""));
+          return page(
+            "Saved",
+            `<div data-created-id="${n.id}"><span class="title">${esc(n.title)}</span><span class="body">${esc(n.body)}</span></div>`,
+            session.csrf,
+          );
+        }
+        case "GET /api/me":
+          return Response.json({ user: { name: session.user } });
+        case "GET /api/notes/search": {
+          const items = search(
+            url.searchParams.get("q") ?? "",
+            Number(url.searchParams.get("limit") ?? 10),
+          );
+          return Response.json(flags.drift ? { data: { results: items } } : { data: { items } });
+        }
+        case "GET /api/signed/search": {
+          const q = url.searchParams.get("q") ?? "";
+          const ts = url.searchParams.get("ts") ?? "";
+          const sig = url.searchParams.get("sig") ?? "";
+          const want = createHash("sha256")
+            .update(SIGN_SECRET + q + ts)
+            .digest("hex");
+          if (sig !== want || usedSigs.has(sig))
+            return Response.json({ error: "bad signature" }, { status: 403 });
+          usedSigs.add(sig);
+          return Response.json({ data: { items: search(q) } });
+        }
+        case "POST /graphql": {
+          const body = (await req.json()) as { variables?: { id?: string } };
+          return Response.json({ data: { note: notes.get(body.variables?.id ?? "") ?? null } });
+        }
+        case "POST /api/notes": {
+          if (req.headers.get("x-csrf-token") !== session.csrf)
+            return Response.json({ error: "csrf" }, { status: 403 });
+          const body = (await req.json()) as { title?: string; body?: string };
+          const n = createNote(body.title ?? "", body.body ?? "");
+          if (flags.hangWrites) await new Promise(() => {});
+          return Response.json({ note: n }, { status: 201 });
+        }
+      }
+      const del = /^\/api\/notes\/([^/]+)$/.exec(path);
+      if (del && req.method === "DELETE") {
+        if (req.headers.get("x-csrf-token") !== session.csrf)
+          return Response.json({ error: "csrf" }, { status: 403 });
+        return Response.json({ deleted: notes.delete(decodeURIComponent(del[1] as string)) });
+      }
+      return new Response("not found", { status: 404 });
+    },
+  });
+  return {
+    origin: `http://127.0.0.1:${server.port}`,
+    flags,
+    writes,
+    notes,
+    sessionIds: () => [...sessions.keys()],
+    stop: () => server.stop(true),
+  };
+}

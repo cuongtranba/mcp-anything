@@ -113,13 +113,7 @@ export const UiStrategy = z.strictObject({
   kind: z.literal("ui"),
   steps: z.array(UiStep).min(1),
 });
-export const WebmcpStrategy = z.strictObject({
-  kind: z.literal("webmcp"),
-  tool: z.string(),
-  params: z.record(z.string(), TemplateValue).default({}),
-  select: SelectSpec.optional(),
-});
-export const Strategy = z.discriminatedUnion("kind", [RequestStrategy, UiStrategy, WebmcpStrategy]);
+export const Strategy = z.discriminatedUnion("kind", [RequestStrategy, UiStrategy]);
 
 export const Token = z.union([
   z.strictObject({

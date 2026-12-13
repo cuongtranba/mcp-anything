@@ -1,3 +1,4 @@
+import { McpaError } from "../errors.ts";
 import type { SelectSpec } from "./schema.ts";
 
 type Op = { key: string } | { index: number } | { map: true };
@@ -50,24 +51,37 @@ export function checkPath(path: string): string | undefined {
   }
 }
 
-/** Shape raw data into tool output with a select spec. */
+function mismatch(path: string): McpaError {
+  return new McpaError("SELECT_MISMATCH", `response has nothing at "${path}"`, { where: path });
+}
+
+/**
+ * Shape raw data into tool output with a select spec. A path that resolves to nothing, or a
+ * record list whose source is not an array, means the response changed shape: it throws
+ * SELECT_MISMATCH so the caller can fall back. Missing fields inside records are allowed.
+ */
 export function select(data: unknown, spec: SelectSpec | undefined): unknown {
   if (spec === undefined) return data;
-  if (typeof spec === "string") return getPath(data, spec);
+  if (typeof spec === "string") {
+    const v = getPath(data, spec);
+    if (v === undefined) throw mismatch(spec);
+    return v;
+  }
   const out: Record<string, unknown> = {};
   for (const [key, s] of Object.entries(spec)) {
     if (typeof s === "string") {
-      out[key] = getPath(data, s);
+      const v = getPath(data, s);
+      if (v === undefined) throw mismatch(s);
+      out[key] = v;
       continue;
     }
     const list = getPath(data, s.from);
-    out[key] = Array.isArray(list)
-      ? list.map((item) => {
-          const rec: Record<string, unknown> = {};
-          for (const [f, p] of Object.entries(s.fields)) rec[f] = getPath(item, p);
-          return rec;
-        })
-      : [];
+    if (!Array.isArray(list)) throw mismatch(s.from);
+    out[key] = list.map((item) => {
+      const rec: Record<string, unknown> = {};
+      for (const [f, p] of Object.entries(s.fields)) rec[f] = getPath(item, p);
+      return rec;
+    });
   }
   return out;
 }

@@ -202,12 +202,6 @@ function checkStrategy(
     selectCheck(s.select, `${sp}.select`, add);
     return;
   }
-  if (s.kind === "webmcp") {
-    for (const n of collectPlaceholders(s.params))
-      if (!allowed(n)) add(`${sp}.params`, "placeholder", `unknown placeholder {{${n}}}`);
-    selectCheck(s.select, `${sp}.select`, add);
-    return;
-  }
   s.steps.forEach((step: UiStep, i) => {
     const p = `${sp}.steps[${i}]`;
     for (const n of collectPlaceholders(step))

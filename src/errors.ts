@@ -26,7 +26,19 @@ export interface ErrorDetail {
   strategy?: string;
 }
 
+export interface StrategyFailure {
+  strategyIndex: number;
+  kind: string;
+  errorClass: ErrorClass;
+  message: string;
+  where?: string;
+  status?: number;
+}
+
 export class McpaError extends Error {
+  /** Strategies that were tried and failed before this error, in order. */
+  failures: StrategyFailure[] = [];
+
   constructor(
     readonly errorClass: ErrorClass,
     message: string,
@@ -49,3 +61,8 @@ export const STOPPING: ReadonlySet<ErrorClass> = new Set([
   "STATE_NOT_ENCRYPTED",
   "KEY_UNAVAILABLE",
 ]);
+
+export function toMcpaError(e: unknown): McpaError {
+  if (e instanceof McpaError) return e;
+  return new McpaError("BROWSER_ERROR", e instanceof Error ? e.message : String(e));
+}

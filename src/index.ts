@@ -3,7 +3,8 @@ export { getStateKey } from "./auth/keys.ts";
 export { Sessions, type SiteProfile } from "./auth/sessions.ts";
 export { AgentBrowser, type DriverOptions, type LaunchOptions } from "./browser/driver.ts";
 export { SiteLimiter } from "./browser/limiter.ts";
-export { type ErrorClass, McpaError } from "./errors.ts";
+export { type ErrorClass, McpaError, type StrategyFailure } from "./errors.ts";
+export { type CallResult, Executor, type ExecutorOptions } from "./exec/executor.ts";
 export {
   Manifest,
   type ManifestInput,

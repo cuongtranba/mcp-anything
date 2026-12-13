@@ -81,7 +81,7 @@ flowchart LR
 | **Manifest store** | Loads bundled manifests (`sites/` in the package) and user manifests (`~/.mcp-anything/sites/<id>/manifest.json`; a user manifest overrides a bundled one with the same id). Validates them against the schema and enforces trust (§11). |
 | **Browser driver** | The only code that runs `agent-browser`, via `Bun.spawn` with `--json`. It owns isolation, per-site sessions, a per-site serial queue, and the rate limiter. |
 | **Auth / session manager** | Headed login, encrypted state files, keychain key, liveness checks, expiry and challenge detection, re-saving rotated cookies. |
-| **Executors** | `webmcp`, `request` and `ui` strategies, response selection, strategy fallback, and write-safety rules (§7). |
+| **Executors** | `request` and `ui` strategies, response selection, strategy fallback, and write-safety rules (§7). |
 | **Probe / capture** | HAR recording, request listing, snapshots and WebMCP discovery, condensed into a redacted *endpoint catalogue* for the host agent (§6). |
 | **Eval runner** | Runs eval cases for each tool and strategy, and records status per manifest hash (§9). |
 | **Debug + reporter** | Redacted traces, failure reports, signature dedupe, and `gh` or URL filing after confirmation (§10). |
@@ -202,7 +202,6 @@ A manifest is JSON. The zod schema in `src/manifest/schema.ts` is the single sou
 
 | kind | When to use | Runs as |
 |------|-------------|---------|
-| `webmcp` | The page registers WebMCP tools (`agent-browser webmcp list`). These are sanctioned by the site, so they rank first. | `webmcp invoke <tool> --params <json>` |
 | `request` | The request passed the replay rules in §7. | An in-page `fetch` through `agent-browser eval`, using a fixed wrapper with `credentials: "include"` (§7.3) |
 | `ui` | Anything else: signed requests, tokens that can't be extracted, flows without a usable API. | A sequence of steps run through agent-browser |
 
@@ -282,7 +281,7 @@ The **skill** (`skill/SKILL.md`, also served as the MCP prompt `build-site` and 
 
 ### 7.1 Order of preference
 
-`webmcp` (site-sanctioned) → `request` (fast, structured) → `ui` (robust, slow). A tool may list several strategies, and fallback goes down that list.
+`request` (fast, structured) → `ui` (robust, slow). A tool may list several strategies, and fallback goes down that list. WebMCP tools a page exposes are listed in the probe catalogue. Running them as a strategy is deferred (§13): in Chrome 152, invoking a declarative WebMCP form only fills it, and the imperative `navigator.modelContext` API is not exposed.
 
 ### 7.2 A request is replayable when all of these hold, as checked by `builder_try_request`
 
@@ -465,4 +464,5 @@ On failure, even without debug mode, the tool's error result includes `errorClas
 - Running manifest JS behind an egress allowlist (`--allowed-domains` can't be combined with state replay in agent-browser 0.37).
 - A manifest registry or sharing hub, and signed manifests.
 - Scheduled background re-evals, and multi-account support per site.
+- A `webmcp` strategy kind that invokes the page's own WebMCP tools, once Chrome's WebMCP invocation is usable (in 0.37 + Chrome 152, invoking a declarative tool times out without submitting).
 - Generating WebMCP init scripts for sites (agent-browser's `webmcp-gen`).

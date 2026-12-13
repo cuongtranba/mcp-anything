@@ -20,5 +20,6 @@ jobs:
       - name: Point the user-level agent-browser config at a CDP port (mcp-anything must ignore it)
         run: mkdir -p ~/.agent-browser && echo '{"cdp":"9"}' > ~/.agent-browser/config.json
       - run: bun run check
+      - run: bun run smoke
       - name: Generated JSON schema is up to date
         run: bun run schema && git diff --exit-code schema

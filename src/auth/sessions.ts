@@ -16,6 +16,8 @@ export interface SiteProfile {
   status?: SiteStatus;
   statusReason?: string;
   statusAt?: string;
+  /** When the user accepted the terms-of-service notice for this site (first CLI login). */
+  termsAcceptedAt?: string;
 }
 
 export const STEALTH_ARGS = ["--disable-blink-features=AutomationControlled"];

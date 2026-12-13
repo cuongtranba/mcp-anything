@@ -41,6 +41,7 @@ export async function createRuntime(o: RuntimeOptions = {}): Promise<Runtime> {
     key,
     namespace: namespaceFor(home),
     cwd: home,
+    ...(process.env.MCPA_AGENT_BROWSER_BIN ? { bin: process.env.MCPA_AGENT_BROWSER_BIN } : {}),
   });
   const sessions = new Sessions(browser, paths, o.sessionPrefix);
   const store = await new ManifestStore(paths, o.bundledDir).load();

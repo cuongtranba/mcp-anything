@@ -18,3 +18,5 @@ jobs:
           npm install -g agent-browser@0.37.0
           agent-browser install --with-deps
       - run: bun run check
+      - name: Generated JSON schema is up to date
+        run: bun run schema && git diff --exit-code schema

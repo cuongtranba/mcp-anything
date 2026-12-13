@@ -7,7 +7,15 @@
   },
   "files": {
     "ignoreUnknown": true,
-    "includes": ["src/**", "test/**", "scripts/**", "sites/**", "*.json", "!**/node_modules"]
+    "includes": [
+      "src/**",
+      "test/**",
+      "scripts/**",
+      "sites/**",
+      "schema/**",
+      "*.json",
+      "!**/node_modules"
+    ]
   },
   "formatter": {
     "enabled": true,

@@ -22,11 +22,11 @@ Your cookies and tokens never leave your machine. The browser state is stored en
 ## Install
 
 ```sh
-bunx @cuongtranba/mcp-anything install --client claude-code --skill   # or claude-desktop, cursor, print
-bunx @cuongtranba/mcp-anything doctor
+bunx @cuongtran001/mcp-anything install --client claude-code --skill   # or claude-desktop, cursor, print
+bunx @cuongtran001/mcp-anything doctor
 ```
 
-`install` adds one `mcp-anything` entry to the client's MCP config (`bunx @cuongtranba/mcp-anything serve`), backs up a JSON config before it changes it, and leaves every other entry alone. `--skill` also copies the builder skill to `~/.claude/skills/mcp-anything/`.
+`install` adds one `mcp-anything` entry to the client's MCP config (`bunx @cuongtran001/mcp-anything serve`), backs up a JSON config before it changes it, and leaves every other entry alone. `--skill` also copies the builder skill to `~/.claude/skills/mcp-anything/`.
 
 ## Use
 

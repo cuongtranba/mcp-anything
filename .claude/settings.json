@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "allow": [
+      "Bash(bun install)",
+      "Bash(bun install --frozen-lockfile)",
+      "Bash(bun run check)",
+      "Bash(bun run smoke)",
+      "Bash(bun run schema)",
+      "Bash(bun run format)",
+      "Bash(bun run lint)",
+      "Bash(bun run typecheck)",
+      "Bash(bun test:*)",
+      "Bash(bunx biome check:*)",
+      "Bash(bunx tsc --noEmit)",
+      "Bash(bun src/cli.ts --help)",
+      "Bash(bun src/cli.ts --version)",
+      "Bash(bun src/cli.ts doctor)",
+      "Bash(bun src/cli.ts sites)",
+      "Bash(agent-browser --version)",
+      "Bash(git status:*)",
+      "Bash(git diff:*)",
+      "Bash(git log:*)",
+      "Bash(git show:*)",
+      "Bash(git fetch:*)",
+      "Bash(gh run list:*)",
+      "Bash(gh run view:*)",
+      "Bash(gh run watch:*)"
+    ],
+    "ask": [
+      "Bash(git tag:*)",
+      "Bash(git push origin v*)",
+      "Bash(npm publish:*)",
+      "Bash(gh issue create:*)"
+    ],
+    "deny": [
+      "Read(~/.mcp-anything/state/**)",
+      "Read(~/.mcp-anything/captures/**)",
+      "Read(**/*.har)",
+      "Read(**/*.json.enc)",
+      "Read(./.env)",
+      "Read(./.env.*)"
+    ]
+  }
+}

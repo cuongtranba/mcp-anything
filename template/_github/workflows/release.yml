@@ -1,7 +1,8 @@
 name: Release
 # Publishes to npm through trusted publishing (OIDC): no npm token is stored anywhere.
 # One-time setup: publish the package once by hand (npm can only link an existing package), then
-#   npm trust github %%package%% --repo <owner>/<repo> --file release.yml
+#   link it to this repo and release.yml as a trusted publisher (npm trust github, or the
+#   package settings on npmjs.com)
 on:
   push:
     tags: ["v*"]

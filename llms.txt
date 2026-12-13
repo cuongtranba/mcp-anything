@@ -1,0 +1,23 @@
+# mcp-anything
+
+> Turn any website into your own MCP server through your own logged-in browser session. mcp-anything (npm `@cuongtran001/mcp-anything`, Bun) is the engine, CLI, builder tools and template; each site is a small "site package" repo with one manifest.json. The user's own agent builds it with the builder tools; mcp-anything never calls an LLM.
+
+## Use it
+
+- [Getting started](docs/GETTING-STARTED.md): install, use a ready-made site, build one with `mcp-anything <url>`, troubleshooting
+- [README](README.md): overview, commands, site packages
+- [Builder skill](skill/SKILL.md): the loop an agent follows to probe a site, write a manifest and prove its tools, plus lessons from live sites
+
+## Work on it
+
+- [AGENTS.md](AGENTS.md): repo map, commands, invariants, test rules, gotchas, release
+- [SPEC](docs/SPEC.md): architecture, manifest schema, MCP tools, request-vs-UI rules, auth, evals, redaction, security, site packages (§14)
+- [PLAN](docs/PLAN.md): milestones and the check that proves each
+- [Manifest JSON schema](schema/manifest.schema.json)
+- [CHANGELOG](CHANGELOG.md)
+
+## Site packages
+
+- [mcp-reddit](https://github.com/cuongtranba/mcp-reddit)
+- [mcp-facebook](https://github.com/cuongtranba/mcp-facebook)
+- [mcp-google-maps](https://github.com/cuongtranba/mcp-google-maps)

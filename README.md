@@ -12,6 +12,8 @@ That one command creates a **site package** for the site (`./mcp-web-com`) and o
 - It drives the site with [agent-browser](https://github.com/vercel-labs/agent-browser), replays the site's own requests when they are stable, and falls back to driving the UI when they are not.
 - Your own agent does the thinking through mcp-anything's *builder* tools and skill. No LLM API key is needed.
 
+> **New here?** Follow [docs/GETTING-STARTED.md](docs/GETTING-STARTED.md): install, use a ready-made site, or build your own, with troubleshooting.
+
 > **Status:** 0.2.0, early. See [CHANGELOG.md](CHANGELOG.md), [docs/SPEC.md](docs/SPEC.md) and [docs/PLAN.md](docs/PLAN.md).
 
 ## ⚠️ Read before use

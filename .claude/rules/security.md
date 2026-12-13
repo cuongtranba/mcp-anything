@@ -1,0 +1,17 @@
+---
+paths:
+  - "src/redact.ts"
+  - "src/debug/**"
+  - "src/auth/**"
+  - "src/browser/**"
+  - "src/probe/**"
+---
+
+# Security-sensitive code
+
+- Secrets (cookies, tokens, the state key, usernames, ids) never reach traces, reports, catalogue output, logs or test output. Redaction is applied when data is written, not when it is shown.
+- The report secret scan fails closed: block with `REPORT_BLOCKED`, never strip and send.
+- State is written only encrypted (`.json.enc`, 0600), with the key from the OS keychain or `MCPA_STATE_KEY`. Never fall back to plaintext.
+- Every agent-browser spawn gets mcp-anything's own config file and namespace, and the encryption key at daemon launch. Never inherit the user's `~/.agent-browser/config.json`.
+- Builder actions stay allowlisted: no eval passthrough, network routing, cookie or state commands.
+- Add a redaction test with planted secrets for any new output path.

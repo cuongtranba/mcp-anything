@@ -29,6 +29,7 @@ bun run check                          # the manifest validates
 - Secrets never go into `manifest.json`: no cookies, tokens, usernames, profile ids or post ids. Scan the diff before committing.
 - One careful human: no parallel calls, conservative `limits`, stop at the first challenge and ask the user.
 - Writes are real. Test them only on the user's own space and only when the user agrees; clean up what an eval created, and look for leftovers with a read tool before retrying an ambiguous write.
+- Eval status is keyed by the manifest's hash: any edit to `manifest.json` makes every tool `unverified` again, so re-run `eval` after each change.
 - A tool ships only when `eval` reports it `verified`. If one cannot be verified, say so in the README instead of shipping it silently.
 
 ## Releasing

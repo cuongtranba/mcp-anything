@@ -136,6 +136,8 @@ function parseEntry(e: HarEntry): Parsed | undefined {
   const bodyMap = Object.fromEntries(body);
   const operationName =
     (json as { operationName?: string } | undefined)?.operationName ??
+    // Reddit's shreddit GraphQL names the operation "operation".
+    (json as { operation?: string } | undefined)?.operation ??
     bodyMap.fb_api_req_friendly_name ??
     bodyMap.operationName ??
     (bodyMap.doc_id ? `doc_id:${bodyMap.doc_id}` : undefined) ??

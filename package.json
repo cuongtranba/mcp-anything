@@ -1,0 +1,55 @@
+{
+  "name": "@cuongtranba/mcp-anything",
+  "version": "0.0.0",
+  "description": "Build your own MCP server for any website through your own logged-in browser session (agent-browser).",
+  "license": "Apache-2.0",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/cuongtranba/mcp-anything.git"
+  },
+  "homepage": "https://github.com/cuongtranba/mcp-anything#readme",
+  "bugs": {
+    "url": "https://github.com/cuongtranba/mcp-anything/issues"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "agent-browser",
+    "browser-automation",
+    "bun"
+  ],
+  "bin": {
+    "mcp-anything": "src/cli.ts"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "sites",
+    "skill",
+    "schema",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "bun": ">=1.4.0"
+  },
+  "scripts": {
+    "check": "biome check . && tsc --noEmit && bun test",
+    "format": "biome format --write .",
+    "lint": "biome lint .",
+    "typecheck": "tsc --noEmit",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.11",
+    "@types/bun": "^1.4.5",
+    "typescript": "^7.0.2"
+  }
+}

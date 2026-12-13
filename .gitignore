@@ -1,0 +1,9 @@
+node_modules/
+*.har
+*.json.enc
+*.state.json
+.env
+.env.*
+.DS_Store
+coverage/
+*.tgz

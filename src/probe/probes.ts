@@ -1,5 +1,6 @@
 import { chmod, mkdir, readdir, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
+import { readBrowserCookies, setSessionCookies } from "../auth/import.ts";
 import { STEALTH_ARGS } from "../auth/sessions.ts";
 import { McpaError } from "../errors.ts";
 import type { Locator } from "../manifest/schema.ts";
@@ -21,6 +22,8 @@ export interface ProbeState {
   actions: ProbeAction[];
   captureId: string;
   dir: string;
+  /** A headed probe records from the first builder_act, so a login typed before it is never captured. */
+  recording: boolean;
 }
 
 export type ActTarget = Locator | { ref: string };
@@ -64,7 +67,14 @@ export class Probes {
     return this.active.get(site) ?? this.recent.get(site);
   }
 
-  async start(o: { site: string; url: string; origins?: string[]; headed?: boolean }) {
+  async start(o: {
+    site: string;
+    url: string;
+    origins?: string[];
+    headed?: boolean;
+    /** Seed the probe with the site's cookies from a browser the user is signed in to. */
+    importFrom?: string;
+  }) {
     const known = this.rt.store.get(o.site)?.manifest;
     const origins = [
       ...new Set(
@@ -77,17 +87,27 @@ export class Probes {
     const b = this.rt.browser;
     await b.close(session);
     const profile = await this.rt.sessions.profile(o.site);
-    const state = (await this.rt.sessions.hasState(o.site))
-      ? this.rt.sessions.encryptedStateFile(o.site)
+    const imported = o.importFrom
+      ? await readBrowserCookies(
+          o.importFrom,
+          origins.map((x) => new URL(x).hostname),
+        )
       : undefined;
+    const state =
+      !imported && (await this.rt.sessions.hasState(o.site))
+        ? this.rt.sessions.encryptedStateFile(o.site)
+        : undefined;
+    const userAgent = imported?.userAgent ?? profile.userAgent;
     b.setLaunch(session, {
       headed: o.headed ?? false,
       args: STEALTH_ARGS,
       ...(state ? { state } : {}),
-      ...(profile.userAgent ? { userAgent: profile.userAgent } : {}),
+      ...(userAgent ? { userAgent } : {}),
     });
     await b.cmd(session, ["open", "about:blank"]);
-    await b.cmd(session, ["network", "har", "start"]);
+    if (imported) await setSessionCookies(b, session, imported.cookies);
+    const recording = !o.headed;
+    if (recording) await b.cmd(session, ["network", "har", "start"]);
     const captureId = `${o.site}/${new Date().toISOString().replace(/[:.]/g, "-")}`;
     const dir = join(this.rt.paths.captures, captureId);
     await mkdir(dir, { recursive: true, mode: 0o700 });
@@ -99,15 +119,31 @@ export class Probes {
       actions: [],
       captureId,
       dir,
+      recording,
     };
     this.active.set(o.site, st);
-    const opened = await this.act(o.site, { action: "open", url: o.url });
+    const opened = await this.navigate(st, { action: "open", url: o.url });
     const webmcpTools = await this.webmcp(session);
-    return { captureId, origins, loggedInState: Boolean(state), ...opened, webmcpTools };
+    return {
+      captureId,
+      origins,
+      loggedInState: Boolean(state),
+      ...(imported ? { importedCookies: imported.cookies.length } : {}),
+      ...opened,
+      webmcpTools,
+    };
   }
 
   async act(site: string, a: ActInput): Promise<{ url: string; snapshot: string }> {
     const st = this.require(site);
+    if (!st.recording) {
+      await this.rt.browser.cmd(st.session, ["network", "har", "start"]);
+      st.recording = true;
+    }
+    return this.navigate(st, a);
+  }
+
+  private async navigate(st: ProbeState, a: ActInput): Promise<{ url: string; snapshot: string }> {
     const b = this.rt.browser;
     const s = st.session;
     const t = a.target;
@@ -116,7 +152,15 @@ export class Probes {
       if ("ref" in t) return [verb, t.ref, ...values];
       if ("css" in t) return [verb, t.css, ...values];
       if ("role" in t)
-        return ["find", "role", t.role, verb, ...values, ...(t.name ? ["--name", t.name] : [])];
+        return [
+          "find",
+          "role",
+          t.role,
+          verb,
+          ...values,
+          ...(t.name ? ["--name", t.name] : []),
+          ...(t.exact ? ["--exact"] : []),
+        ];
       const [kind, v] = Object.entries(t)[0] as [string, string];
       return ["find", kind, v, verb, ...values];
     };
@@ -146,7 +190,11 @@ export class Probes {
         await b.cmd(s, targetArgs("fill", a.value ?? ""));
         break;
       case "type":
-        await b.cmd(s, targetArgs("type", a.value ?? ""));
+        // `find` has no type action: focus a located element by clicking it, then send keystrokes.
+        if (t && !("ref" in t) && !("css" in t)) {
+          await b.cmd(s, targetArgs("click"));
+          await b.cmd(s, ["keyboard", "type", a.value ?? ""]);
+        } else await b.cmd(s, targetArgs("type", a.value ?? ""));
         break;
       case "press":
         await b.cmd(s, ["press", a.key ?? "Enter"]);
@@ -182,9 +230,12 @@ export class Probes {
     const b = this.rt.browser;
     const raw = join(st.dir, "raw.har");
     try {
-      await b.cmd(st.session, ["network", "har", "stop", raw]);
-      await chmod(raw, 0o600).catch(() => undefined);
-      const har = (await Bun.file(raw).json()) as { log: { entries: HarEntry[] } };
+      let entries: HarEntry[] = [];
+      if (st.recording) {
+        await b.cmd(st.session, ["network", "har", "stop", raw]);
+        await chmod(raw, 0o600).catch(() => undefined);
+        entries = ((await Bun.file(raw).json()) as { log: { entries: HarEntry[] } }).log.entries;
+      }
       const cookies = (
         await b.cmd<{ cookies: { name: string; value: string }[] }>(st.session, ["cookies"])
       ).cookies;
@@ -200,7 +251,7 @@ export class Probes {
         captureId: st.captureId,
         site,
         origins: st.origins,
-        entries: har.log.entries,
+        entries,
         actions: st.actions,
         cookies,
         metas: metas ?? [],
@@ -209,12 +260,8 @@ export class Probes {
       });
       await Bun.write(join(st.dir, "catalog.json"), `${JSON.stringify(catalog, null, 2)}\n`);
       if (o.saveLogin) {
-        await this.rt.sessions.saveState(site, st.session);
         const ua = await b.evaluate<string>(st.session, "navigator.userAgent");
-        await this.rt.sessions.updateProfile(site, {
-          userAgent: ua.replace("HeadlessChrome", "Chrome"),
-          status: "active",
-        });
+        await this.rt.sessions.adoptLogin(site, st.session, ua, profile.account);
       }
       return summarize(catalog);
     } finally {

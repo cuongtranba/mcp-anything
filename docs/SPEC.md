@@ -101,7 +101,7 @@ The user's own `~/.agent-browser/config.json` may set `"cdp": "9222"`, which att
 2. The server validates the input against the tool's `input` schema and takes the per-site queue slot, which serializes calls to that site.
 3. The rate limiter waits for `limits` (min interval plus jitter, hourly cap).
 4. The session manager makes sure the site session is running with the state loaded and the tab on an allowed origin (it opens `site.startUrl` if needed), and checks that the circuit breaker is closed.
-5. The executor tries strategies in order. It applies the expiry and challenge checks to each response.
+5. The executor tries strategies in order. It applies the expiry and challenge checks to each response. When the site itself pushes back (an HTTP 429, or a page refused with an HTTP error and an empty body before anything was submitted), the call stops with `RATE_LIMITED` and no other strategy is tried, since a fallback would only add traffic.
 6. The result is shaped by `select` and validated against the `output` schema. It is returned as MCP `structuredContent` plus a text rendering.
 7. On a structural failure the tool is marked `degraded`, the next strategy is tried (only when that is safe, §7.4), and in debug mode a trace and report id are attached.
 
@@ -207,7 +207,7 @@ A manifest is JSON. The zod schema in `src/manifest/schema.ts` is the single sou
 
 **UI steps:** `open`, `wait` (`target` | `text` | `url` | `load` | `ms`), `click`, `fill`, `type`, `press`, `select`, `scroll` (`direction`, `px`, `times`), `extract` (`js` | `text` | `attr`), and `assert` (`target` exists, `text` present or `url` matches; used as the success signal for writes).
 
-**Targets** are durable locators, never snapshot `@eN` refs (refs change on every snapshot): `{role, name}`, `{label}`, `{placeholder}`, `{text}`, `{testid}` or `{css}`. They map to `agent-browser find …` or a CSS selector. `extract.js` and `tokens.eval.js` are function bodies that receive `params` and return JSON-serializable data.
+**Targets** are durable locators, never snapshot `@eN` refs (refs change on every snapshot): `{role, name, exact?}` (the name matches as a case-insensitive substring unless `exact` is set), `{label}`, `{placeholder}`, `{text}`, `{testid}` or `{css}`. They map to `agent-browser find …` or a CSS selector. `extract.js` and `tokens.eval.js` are function bodies that receive `params` and return JSON-serializable data.
 
 ### Annotations
 

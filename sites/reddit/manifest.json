@@ -1,0 +1,670 @@
+{
+  "$schema": "../../schema/manifest.schema.json",
+  "manifestVersion": 1,
+  "site": {
+    "id": "reddit",
+    "name": "Reddit",
+    "version": "0.1.1",
+    "origins": ["https://www.reddit.com"],
+    "startUrl": "https://www.reddit.com/"
+  },
+  "auth": {
+    "required": true,
+    "loginUrl": "https://www.reddit.com/login/",
+    "check": {
+      "url": "https://www.reddit.com/user/me/",
+      "js": "const m = location.pathname.match(/^\\/user\\/([^/]+)/); return m && m[1].toLowerCase() !== 'me' ? { username: m[1] } : null;"
+    },
+    "expired": {
+      "statuses": [401],
+      "urlPatterns": ["**/login**"]
+    },
+    "challenge": {
+      "urlPatterns": [],
+      "textPatterns": ["blocked by network security"]
+    }
+  },
+  "limits": {
+    "minIntervalMs": 2500,
+    "jitterMs": 1500,
+    "maxPerHour": 200,
+    "maxWritesPerHour": 10
+  },
+  "tokens": {
+    "csrf": {
+      "from": "cookie",
+      "name": "csrf_token"
+    }
+  },
+  "tools": [
+    {
+      "name": "search_posts",
+      "description": "Search Reddit posts by keyword. Returns post ids for get_post.",
+      "effect": "read",
+      "idempotent": true,
+      "input": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "minLength": 1
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 25,
+            "default": 10
+          }
+        },
+        "required": ["query"],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "subreddit": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "url": {
+                  "type": "string"
+                },
+                "score": {
+                  "type": ["number", "null"]
+                },
+                "comments": {
+                  "type": ["number", "null"]
+                }
+              },
+              "required": ["id", "subreddit", "title", "url"]
+            }
+          }
+        },
+        "required": ["items"]
+      },
+      "strategies": [
+        {
+          "kind": "ui",
+          "steps": [
+            {
+              "open": "https://www.reddit.com/search/?q={{query}}&type=posts"
+            },
+            {
+              "wait": {
+                "target": {
+                  "css": "a[data-testid='post-title']"
+                },
+                "timeoutMs": 15000
+              }
+            },
+            {
+              "wait": {
+                "ms": 1500
+              }
+            },
+            {
+              "extract": {
+                "js": "const sleep = (ms) => new Promise((r) => setTimeout(r, ms));\nconst want = params.limit ?? 10;\nconst SEL = \"a[data-testid='post-title'], a[data-testid='post-title-text']\";\nconst posts = () => { const seen = new Map(); for (const a of document.querySelectorAll(SEL)) { const m = (a.getAttribute(\"href\") || \"\").match(/\\/r\\/([^/]+)\\/comments\\/([a-z0-9]+)/i); if (m && !seen.has(m[2])) seen.set(m[2], { a, sub: m[1], id: m[2] }); } return [...seen.values()]; };\n// Results load about seven at a time as the page scrolls; stop when there are enough or no more arrive.\nfor (let stale = 0, last = -1; posts().length < want && stale < 3; ) {\n  window.scrollBy(0, window.innerHeight * 2);\n  await sleep(1200);\n  const n = posts().length;\n  stale = n === last ? stale + 1 : 0;\n  last = n;\n}\nconst up = (e) => e.parentElement || e.getRootNode()?.host || null;\nconst card = (a, id) => { let best = null; for (let e = up(a), i = 0; e && i < 12; e = up(e), i++) { if ([...e.querySelectorAll(SEL)].some((x) => !(x.getAttribute(\"href\") || \"\").includes(\"/comments/\" + id + \"/\"))) break; if (e.querySelector(\"faceplate-number[number]\")) best = e; } return best; };\nreturn { items: posts().slice(0, want).map(({ a, sub, id }) => {\n  const nums = [...(card(a, id)?.querySelectorAll(\"faceplate-number[number]\") || [])].map((n) => Number(n.getAttribute(\"number\")));\n  return { id, subreddit: sub, title: (a.textContent || \"\").trim(), url: new URL(a.getAttribute(\"href\"), location.origin).href, score: nums[0] ?? null, comments: nums[1] ?? null };\n}) };"
+              }
+            }
+          ]
+        }
+      ],
+      "evals": [
+        {
+          "name": "finds posts",
+          "input": {
+            "query": "javascript runtime",
+            "limit": 5
+          },
+          "expect": [
+            {
+              "path": "items",
+              "minItems": 1
+            },
+            {
+              "path": "items[].id",
+              "nonEmpty": true
+            },
+            {
+              "path": "items[].title",
+              "nonEmpty": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "get_post",
+      "description": "Get a post with its text and the comments loaded on its page (top of the thread).",
+      "effect": "read",
+      "idempotent": true,
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9]+$",
+            "description": "Base-36 id without the t3_/t1_ prefix"
+          },
+          "commentLimit": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100,
+            "default": 20
+          }
+        },
+        "required": ["id"],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "subreddit": {
+            "type": "string"
+          },
+          "author": {
+            "type": "string"
+          },
+          "score": {
+            "type": ["number", "null"]
+          },
+          "commentCount": {
+            "type": ["number", "null"]
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string"
+          },
+          "comments": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "author": {
+                  "type": "string"
+                },
+                "score": {
+                  "type": ["number", "null"]
+                },
+                "depth": {
+                  "type": ["number", "null"]
+                },
+                "body": {
+                  "type": "string"
+                }
+              },
+              "required": ["id", "body"]
+            }
+          }
+        },
+        "required": ["id", "title", "subreddit", "url", "comments"]
+      },
+      "strategies": [
+        {
+          "kind": "ui",
+          "steps": [
+            {
+              "open": "https://www.reddit.com/comments/{{id}}/"
+            },
+            {
+              "extract": {
+                "js": "const until = async (f, ms = 12000) => { const end = Date.now() + ms; let v; while (!(v = await f()) && Date.now() < end) await new Promise((r) => setTimeout(r, 250)); return v; };\nconst p = await until(() => document.querySelector(\"shreddit-post\"));\nif (!p) throw new Error(\"no post on the page\");\nawait until(() => document.querySelector(\"shreddit-comment\"), 4000);\nconst num = (v) => (v == null || v === \"\" ? null : Number(v));\nconst text = (el) => (el?.innerText || \"\").trim();\nconst comments = [...document.querySelectorAll(\"shreddit-comment\")].slice(0, params.commentLimit ?? 20).map((c) => {\n  const thing = c.getAttribute(\"thingid\") || \"\";\n  return {\n    id: thing.replace(/^t1_/, \"\"),\n    author: c.getAttribute(\"author\") || \"\",\n    score: num(c.getAttribute(\"score\")),\n    depth: num(c.getAttribute(\"depth\")),\n    body: text(document.getElementById(thing + \"-comment-rtjson-content\")),\n  };\n});\nreturn {\n  id: (p.getAttribute(\"id\") || \"\").replace(/^t3_/, \"\"),\n  title: p.getAttribute(\"post-title\") || \"\",\n  subreddit: (p.getAttribute(\"subreddit-prefixed-name\") || \"\").replace(/^r\\//, \"\"),\n  author: p.getAttribute(\"author\") || \"\",\n  score: num(p.getAttribute(\"score\")),\n  commentCount: num(p.getAttribute(\"comment-count\")),\n  createdAt: p.getAttribute(\"created-timestamp\") || \"\",\n  url: new URL(p.getAttribute(\"permalink\") || \"\", location.origin).href,\n  body: text(p.querySelector(\"[slot='text-body']\")),\n  comments,\n};"
+              }
+            }
+          ]
+        }
+      ],
+      "evals": [
+        {
+          "name": "reads the r/test commands thread",
+          "input": {
+            "id": "18da1zl",
+            "commentLimit": 5
+          },
+          "expect": [
+            {
+              "path": "title",
+              "equals": "Some test commands"
+            },
+            {
+              "path": "subreddit",
+              "equals": "test"
+            },
+            {
+              "path": "body",
+              "nonEmpty": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "create_post",
+      "description": "Publish a text post in a subreddit as the logged-in user. Public; confirm the subreddit, title and body with the user first.",
+      "effect": "write",
+      "input": {
+        "type": "object",
+        "properties": {
+          "subreddit": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_]{2,21}$",
+            "description": "Subreddit name without r/"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "body": {
+            "type": "string",
+            "default": ""
+          }
+        },
+        "required": ["subreddit", "title"],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "subreddit": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": ["id", "title", "url"]
+      },
+      "strategies": [
+        {
+          "kind": "ui",
+          "steps": [
+            {
+              "open": "https://www.reddit.com/r/{{subreddit}}/submit/?type=TEXT"
+            },
+            {
+              "wait": {
+                "target": {
+                  "role": "textbox",
+                  "name": "Title"
+                },
+                "timeoutMs": 20000
+              }
+            },
+            {
+              "fill": {
+                "target": {
+                  "role": "textbox",
+                  "name": "Title"
+                },
+                "value": "{{title}}"
+              }
+            },
+            {
+              "click": {
+                "role": "textbox",
+                "name": "Post body text field"
+              }
+            },
+            {
+              "press": "Meta+a"
+            },
+            {
+              "press": "Backspace"
+            },
+            {
+              "press": "Control+a"
+            },
+            {
+              "press": "Backspace"
+            },
+            {
+              "fill": {
+                "target": {
+                  "role": "textbox",
+                  "name": "Post body text field"
+                },
+                "value": "{{body}}"
+              }
+            },
+            {
+              "wait": {
+                "ms": 2000
+              }
+            },
+            {
+              "click": {
+                "role": "button",
+                "name": "Post",
+                "exact": true
+              },
+              "submits": true
+            },
+            {
+              "wait": {
+                "target": {
+                  "css": "shreddit-post"
+                },
+                "timeoutMs": 30000
+              }
+            },
+            {
+              "open": "https://www.reddit.com/user/me/submitted/"
+            },
+            {
+              "extract": {
+                "js": "const until = async (f, ms = 12000) => { const end = Date.now() + ms; let v; while (!(v = await f()) && Date.now() < end) await new Promise((r) => setTimeout(r, 250)); return v; };\nconst want = params.title.trim();\nconst p = await until(() => [...document.querySelectorAll(\"shreddit-post\")].find((p) => (p.getAttribute(\"post-title\") || \"\").trim() === want && (p.getAttribute(\"subreddit-prefixed-name\") || \"\").toLowerCase() === (\"r/\" + params.subreddit).toLowerCase()), 10000);\nif (!p) throw new Error(\"the post was submitted but is not on the profile's Submitted page\");\nreturn { id: (p.getAttribute(\"id\") || \"\").replace(/^t3_/, \"\"), title: p.getAttribute(\"post-title\") || \"\", subreddit: params.subreddit, url: new URL(p.getAttribute(\"permalink\") || \"\", location.origin).href };"
+              }
+            }
+          ]
+        }
+      ],
+      "evals": [
+        {
+          "name": "posts to r/test, reads it back, deletes it",
+          "input": {
+            "subreddit": "test",
+            "title": "mcp-anything eval {{run.id}}",
+            "body": "Temporary post from an automated mcp-anything eval. It deletes itself."
+          },
+          "expect": [
+            {
+              "path": "id",
+              "nonEmpty": true
+            },
+            {
+              "path": "title",
+              "equals": "mcp-anything eval {{run.id}}"
+            }
+          ],
+          "verify": {
+            "tool": "get_post",
+            "input": {
+              "id": "{{result.id}}",
+              "commentLimit": 0
+            },
+            "expect": [
+              {
+                "path": "title",
+                "equals": "{{input.title}}"
+              },
+              {
+                "path": "body",
+                "contains": "automated mcp-anything eval"
+              }
+            ]
+          },
+          "cleanup": {
+            "tool": "delete_post",
+            "input": {
+              "id": "{{result.id}}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "comment",
+      "description": "Reply to a post with a top-level comment as the logged-in user. Public; confirm the text with the user first.",
+      "effect": "write",
+      "input": {
+        "type": "object",
+        "properties": {
+          "postId": {
+            "type": "string",
+            "pattern": "^[a-z0-9]+$",
+            "description": "Base-36 id without the t3_/t1_ prefix"
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 10000
+          }
+        },
+        "required": ["postId", "text"],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "postId": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": ["id", "postId"]
+      },
+      "strategies": [
+        {
+          "kind": "ui",
+          "steps": [
+            {
+              "open": "https://www.reddit.com/comments/{{postId}}/"
+            },
+            {
+              "wait": {
+                "target": {
+                  "css": "comment-composer-host"
+                },
+                "timeoutMs": 20000
+              }
+            },
+            {
+              "click": {
+                "css": "comment-composer-host"
+              }
+            },
+            {
+              "click": {
+                "role": "textbox",
+                "name": "Join the conversation"
+              }
+            },
+            {
+              "press": "Meta+a"
+            },
+            {
+              "press": "Backspace"
+            },
+            {
+              "press": "Control+a"
+            },
+            {
+              "press": "Backspace"
+            },
+            {
+              "fill": {
+                "target": {
+                  "role": "textbox",
+                  "name": "Join the conversation"
+                },
+                "value": "{{text}}"
+              }
+            },
+            {
+              "wait": {
+                "ms": 2000
+              }
+            },
+            {
+              "click": {
+                "css": "comment-composer-host button[slot='submit-button']"
+              },
+              "submits": true
+            },
+            {
+              "extract": {
+                "js": "const until = async (f, ms = 12000) => { const end = Date.now() + ms; let v; while (!(v = await f()) && Date.now() < end) await new Promise((r) => setTimeout(r, 250)); return v; };\nconst box = () => document.querySelector(\"[contenteditable='true'][name='body']\");\nconst cleared = await until(() => (box()?.textContent || \"\").trim() === \"\", 20000);\nif (!cleared) throw new Error(\"Reddit did not take the comment: the composer still holds the text\");\nreturn {};"
+              }
+            },
+            {
+              "open": "https://www.reddit.com/comments/{{postId}}/?sort=new"
+            },
+            {
+              "extract": {
+                "js": "const until = async (f, ms = 12000) => { const end = Date.now() + ms; let v; while (!(v = await f()) && Date.now() < end) await new Promise((r) => setTimeout(r, 250)); return v; };\nconst want = params.text.trim().replace(/\\s+/g, \" \").slice(0, 60);\nconst own = (c) => { const t = c.getAttribute(\"thingid\") || \"\"; const el = document.getElementById(t + \"-comment-rtjson-content\") || [...c.querySelectorAll(\"[slot='comment']\")].find((e) => e.closest(\"shreddit-comment\") === c); return (el?.innerText || \"\").replace(/\\s+/g, \" \"); };\nconst c = await until(() => [...document.querySelectorAll(\"shreddit-comment\")].find((c) => own(c).includes(want)), 10000);\nif (!c) throw new Error(\"the comment was accepted but is not among the thread's newest comments\");\nreturn { id: (c.getAttribute(\"thingid\") || \"\").replace(/^t1_/, \"\"), postId: params.postId, url: new URL(c.getAttribute(\"permalink\") || \"\", location.origin).href };"
+              }
+            }
+          ]
+        }
+      ],
+      "evals": [
+        {
+          "name": "comments on the r/test commands thread, then deletes it",
+          "input": {
+            "postId": "18da1zl",
+            "text": "mcp-anything eval {{run.id}} (automated, deletes itself)"
+          },
+          "expect": [
+            {
+              "path": "id",
+              "nonEmpty": true
+            }
+          ],
+          "cleanup": {
+            "tool": "delete_comment",
+            "input": {
+              "id": "{{result.id}}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "delete_post",
+      "description": "Delete one of the logged-in user's own posts. Cannot be undone; confirm with the user first.",
+      "effect": "destructive",
+      "idempotent": true,
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9]+$",
+            "description": "Base-36 id without the t3_/t1_ prefix"
+          }
+        },
+        "required": ["id"],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "deleted": {
+            "type": "boolean"
+          }
+        },
+        "required": ["deleted"]
+      },
+      "strategies": [
+        {
+          "kind": "request",
+          "request": {
+            "method": "POST",
+            "url": "https://www.reddit.com/svc/shreddit/graphql",
+            "body": {
+              "json": {
+                "operation": "DeletePost",
+                "variables": {
+                  "input": {
+                    "postId": "t3_{{id}}"
+                  }
+                },
+                "csrf_token": "{{tokens.csrf}}"
+              }
+            }
+          },
+          "select": {
+            "deleted": "data.deletePost.ok"
+          }
+        }
+      ]
+    },
+    {
+      "name": "delete_comment",
+      "description": "Delete one of the logged-in user's own comments. Cannot be undone; confirm with the user first.",
+      "effect": "destructive",
+      "idempotent": true,
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9]+$",
+            "description": "Base-36 id without the t3_/t1_ prefix"
+          }
+        },
+        "required": ["id"],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "deleted": {
+            "type": "boolean"
+          }
+        },
+        "required": ["deleted"]
+      },
+      "strategies": [
+        {
+          "kind": "request",
+          "request": {
+            "method": "POST",
+            "url": "https://www.reddit.com/svc/shreddit/graphql",
+            "body": {
+              "json": {
+                "operation": "DeleteComment",
+                "variables": {
+                  "input": {
+                    "commentId": "t1_{{id}}"
+                  }
+                },
+                "csrf_token": "{{tokens.csrf}}"
+              }
+            }
+          },
+          "select": {
+            "deleted": "data.deleteComment.ok"
+          }
+        }
+      ]
+    }
+  ]
+}

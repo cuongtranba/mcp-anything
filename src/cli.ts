@@ -29,7 +29,9 @@ Commands:
                                  builder skill for Claude Code)
   serve [--all] [--no-builder] [--debug]
                                  Run the MCP server on stdio (--debug writes redacted traces)
-  login <site> [--yes]           Log in to a site in a browser window (encrypted session)
+  login <site> [--from dia|chrome|<port>|<ws-url>] [--yes]
+                                 Log in to a site in a browser window, or reuse the login of a
+                                 browser you are signed in to (encrypted session)
   logout <site>                  Delete a site's saved session
   sites                          List sites, login state and tool status
   trust <site> [--yes]           Review a user manifest's scripts and origins, then trust it
@@ -222,7 +224,7 @@ async function install(argv: string[]): Promise<number> {
 }
 
 async function siteCmd(argv: string[], what: "login" | "logout"): Promise<number> {
-  const id = argv.find((a) => !a.startsWith("-"));
+  const id = argv.find((a, i) => !a.startsWith("-") && argv[i - 1] !== "--from");
   if (!id) {
     console.error(`Usage: mcp-anything ${what} <site>`);
     return 2;
@@ -257,10 +259,14 @@ async function siteCmd(argv: string[], what: "login" | "logout"): Promise<number
       }
       await rt.sessions.updateProfile(id, { termsAcceptedAt: new Date().toISOString() });
     }
-    console.log(
-      `Log in to ${site.manifest.site.name} in the browser window that opens (10 minutes)…`,
-    );
-    const p = await rt.sessions.login(site.manifest, { headed: true });
+    const from = option(argv, "--from");
+    if (!from)
+      console.log(
+        `Log in to ${site.manifest.site.name} in the browser window that opens (10 minutes)…`,
+      );
+    const p = from
+      ? await rt.sessions.importLogin(site.manifest, from)
+      : await rt.sessions.login(site.manifest, { headed: true });
     console.log(
       `Logged in${p.account ? ` as ${Object.values(p.account).join(" / ")}` : ""}. The session is saved encrypted.`,
     );

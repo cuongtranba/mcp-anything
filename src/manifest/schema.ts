@@ -51,7 +51,8 @@ export const SelectSpec = z.union([
 ]);
 
 export const Locator = z.union([
-  z.strictObject({ role: z.string(), name: Tpl.optional() }),
+  // name matches as a case-insensitive substring unless exact is set.
+  z.strictObject({ role: z.string(), name: Tpl.optional(), exact: z.boolean().optional() }),
   z.strictObject({ label: Tpl }),
   z.strictObject({ placeholder: Tpl }),
   z.strictObject({ text: Tpl, exact: z.boolean().optional() }),

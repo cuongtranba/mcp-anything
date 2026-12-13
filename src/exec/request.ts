@@ -47,6 +47,14 @@ export async function runRequestStrategy(
       x.tokens.invalidate();
       continue;
     }
+    // The site asked us to slow down: falling back to the UI would only send more traffic.
+    if (res.status === 429) {
+      throw new McpaError(
+        "RATE_LIMITED",
+        `${x.manifest.site.name} is rate limiting this session (HTTP 429 from ${where}); wait before calling it again`,
+        { where, status: 429, preSend: true },
+      );
+    }
     if (res.status >= 400) {
       throw new McpaError("REQUEST_FAILED", `${where} returned HTTP ${res.status}`, {
         where,

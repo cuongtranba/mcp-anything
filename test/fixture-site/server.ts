@@ -11,6 +11,10 @@ export interface FixtureFlags {
   drift: boolean;
   /** Write requests are recorded and then never answered. */
   hangWrites: boolean;
+  /** API calls get an empty HTTP 429. */
+  throttleApi: boolean;
+  /** Pages get an empty HTTP 429, which Chrome shows as a failed navigation. */
+  throttlePages: boolean;
 }
 
 interface Note {
@@ -56,7 +60,13 @@ export function startFixture(): Fixture {
   const notes = new Map<string, Note>();
   const usedSigs = new Set<string>();
   const writes: Note[] = [];
-  const flags: FixtureFlags = { challenge: false, drift: false, hangWrites: false };
+  const flags: FixtureFlags = {
+    challenge: false,
+    drift: false,
+    hangWrites: false,
+    throttleApi: false,
+    throttlePages: false,
+  };
   let seq = 0;
   for (const [title, body] of [
     ["Bun is fast", "A JavaScript runtime"],
@@ -100,6 +110,8 @@ export function startFixture(): Fixture {
           ? new Response("We detected unusual activity from your account", { status: 403 })
           : Response.redirect(`${url.origin}/challenge`, 302);
       }
+      if (isApi ? flags.throttleApi : flags.throttlePages)
+        return new Response(null, { status: 429 });
 
       if (path === "/login" && req.method === "GET") {
         return page(
@@ -186,7 +198,7 @@ export function startFixture(): Fixture {
             "New note",
             `<form method="post" action="/new"><input type="hidden" name="csrf" value="${session.csrf}">
               <label>Title <input name="title"></label><label>Body <textarea name="body"></textarea></label>
-              <button type="submit">Save</button></form>`,
+              <button type="button">Save as draft</button><button type="submit">Save</button></form>`,
             session.csrf,
           );
         case "POST /new": {

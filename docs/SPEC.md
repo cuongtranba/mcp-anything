@@ -1,6 +1,6 @@
 # mcp-anything — Specification
 
-Status: draft for approval · Package: `@cuongtranba/mcp-anything` (binary `mcp-anything`) · License: Apache-2.0 · Runtime: Bun ≥ 1.4 · Browser: agent-browser ≥ 0.37
+Status: draft for approval · Package: `@cuongtran001/mcp-anything` (binary `mcp-anything`) · License: Apache-2.0 · Runtime: Bun ≥ 1.4 · Browser: agent-browser ≥ 0.37
 
 ## 1. Purpose
 
@@ -18,7 +18,7 @@ probe the site → catalogue its API requests and UI actions → map them to MCP
 | # | Decision |
 |---|----------|
 | D1 | **The host agent is the brain.** mcp-anything ships *builder* MCP tools and a skill. The user's own agent (Claude Code, Kanna, Cursor) names the tools, picks parameters and writes evals. mcp-anything needs no LLM API key. |
-| D2 | **One runtime, many manifests.** `bunx @cuongtranba/mcp-anything serve` loads one declarative manifest per site. |
+| D2 | **One runtime, many manifests.** `bunx @cuongtran001/mcp-anything serve` loads one declarative manifest per site. |
 | D3 | **Hybrid execution.** Replay the site's own request when it is stable. Drive the UI when the request is signed, bound to a token that can't be extracted, or breaks. |
 | D4 | **Headed login, encrypted state.** The user logs in once in a visible window. The state is saved AES-256-GCM encrypted, and the key lives in the OS keychain. Runs are headless after that. |
 | D5 | **Debug mode and self-reporting.** Failures produce a redacted report that the user previews and confirms before it is filed against `cuongtranba/mcp-anything`. |

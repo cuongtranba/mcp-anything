@@ -6,7 +6,7 @@ Make your own MCP server for any website, including sites with no public API or 
 - It drives the site with [agent-browser](https://github.com/vercel-labs/agent-browser), replays the site's own requests when they are stable, and falls back to driving the UI when they are not.
 - Your own agent (Claude Code, Kanna, Cursor) does the thinking through mcp-anything's *builder* tools and skill. No LLM API key is needed.
 
-> **Status:** pre-release, under construction. See [docs/SPEC.md](docs/SPEC.md) and [docs/PLAN.md](docs/PLAN.md).
+> **Status:** 0.1.0, early. Bundled sites: Reddit, Google Maps (read-only) and Facebook. See [CHANGELOG.md](CHANGELOG.md), [docs/SPEC.md](docs/SPEC.md) and [docs/PLAN.md](docs/PLAN.md).
 
 ## ⚠️ Read before use
 
@@ -22,11 +22,11 @@ Your cookies and tokens never leave your machine. The browser state is stored en
 ## Install
 
 ```sh
-bunx @cuongtranba/mcp-anything install --client claude-code --skill   # or claude-desktop, cursor, print
-bunx @cuongtranba/mcp-anything doctor
+bunx @cuongtran001/mcp-anything install --client claude-code --skill   # or claude-desktop, cursor, print
+bunx @cuongtran001/mcp-anything doctor
 ```
 
-`install` adds one `mcp-anything` entry to the client's MCP config (`bunx @cuongtranba/mcp-anything serve`), backs up a JSON config before it changes it, and leaves every other entry alone. `--skill` also copies the builder skill to `~/.claude/skills/mcp-anything/`.
+`install` adds one `mcp-anything` entry to the client's MCP config (`bunx @cuongtran001/mcp-anything serve`), backs up a JSON config before it changes it, and leaves every other entry alone. `--skill` also copies the builder skill to `~/.claude/skills/mcp-anything/`.
 
 ## Use
 
@@ -57,6 +57,16 @@ A failed call returns a `reportId`. `mcpa_report` (or `mcp-anything report <id>`
 bun install
 bun run check   # biome format + lint, tsc, bun test
 ```
+
+### Releasing
+
+Releases are published to npm by [`.github/workflows/release.yml`](.github/workflows/release.yml) through npm trusted publishing, so no npm token exists. Set `version` in `package.json`, add a `CHANGELOG.md` entry, merge to `main`, then push a matching tag:
+
+```sh
+git tag v0.1.1 && git push origin v0.1.1
+```
+
+The workflow checks that the tag matches the version, runs `bun run check` and the pack smoke test, then runs `npm publish`, which adds a provenance statement.
 
 ## License
 

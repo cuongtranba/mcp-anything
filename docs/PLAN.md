@@ -9,12 +9,12 @@ Each milestone ends with a **check** that proves it. Every milestone also has to
 | initial commit on `main` | `main` | M0 | — |
 | PR 1: engine | `feat/engine` | M1–M8 | — |
 | PR 2: MVP sites | `feat/sites-mvp` | M9 | Headed logins to Reddit, Facebook and Google; consent for write evals |
-| Release | `release/0.1.0` | M10 | `npm login` (npm reports this machine isn't logged in) |
+| Release | `release/0.1.0` | M10 | One local `npm publish` to create the package (npm trusted publishing can only be set up on an existing package), then `npm trust github` |
 
 ## Milestones
 
 ### M0 — Scaffold and public repo
-`git init`, Apache-2.0 `LICENSE`, `package.json` (`@cuongtranba/mcp-anything`, `bin: { "mcp-anything": "src/cli.ts" }`, `engines.bun >=1.4`), `tsconfig.json` (strict), `biome.json`, `bunfig.toml`, `.gitignore` (state, HAR, `.env`), a README stub with the ToS and account-risk notice, these docs, and a GitHub Actions workflow (Bun, `agent-browser install`, `bun run check`). Create the public repo `cuongtranba/mcp-anything`, push the initial commit, and create the labels `bug` and `auto-report`.
+`git init`, Apache-2.0 `LICENSE`, `package.json` (`@cuongtran001/mcp-anything`, `bin: { "mcp-anything": "src/cli.ts" }`, `engines.bun >=1.4`), `tsconfig.json` (strict), `biome.json`, `bunfig.toml`, `.gitignore` (state, HAR, `.env`), a README stub with the ToS and account-risk notice, these docs, and a GitHub Actions workflow (Bun, `agent-browser install`, `bun run check`). Create the public repo `cuongtranba/mcp-anything`, push the initial commit, and create the labels `bug` and `auto-report`.
 **Check:** `bun run check` passes locally on the empty test suite. `gh repo view cuongtranba/mcp-anything` shows the repo as public. The first CI run is green.
 
 ### M1 — Manifest schema, validator, lint
@@ -63,8 +63,8 @@ Each ships with read evals and self-only write evals (§9.4) and conservative `l
 **→ Open PR 2.**
 
 ### M10 — Release 0.1.0
-Version, changelog, README quick start (`bunx @cuongtranba/mcp-anything install --client claude-code`) and `npm publish --access public`.
-**Check:** in a clean temporary directory, `bunx @cuongtranba/mcp-anything@0.1.0 --version` prints 0.1.0, and `install --client print` prints a working config.
+Version, changelog, README quick start (`bunx @cuongtran001/mcp-anything install --client claude-code`), and a tag-triggered release workflow that publishes through npm trusted publishing (OIDC, with provenance). npm can only set up trusted publishing on a package that exists, so the first version is published once by hand.
+**Check:** in a clean temporary directory, `bunx @cuongtran001/mcp-anything@0.1.0 --version` prints 0.1.0, and `install --client print` prints a working config.
 
 ## Test policy (applies throughout)
 

@@ -50,7 +50,7 @@ describe("install", () => {
       expect(cfg.theme).toBe("dark");
       expect(cfg.mcpServers).toEqual({
         other,
-        "mcp-anything": { command: "bunx", args: ["@cuongtranba/mcp-anything", "serve"] },
+        "mcp-anything": { command: "bunx", args: ["@cuongtran001/mcp-anything", "serve"] },
       });
       const before = await Bun.file(file).text();
       const backups = (await readdir(dirname(file))).filter((f) => f.includes(".bak-"));

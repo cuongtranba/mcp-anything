@@ -1,6 +1,7 @@
 import { getStateKey, type KeySource } from "./auth/keys.ts";
 import { Sessions } from "./auth/sessions.ts";
 import { AgentBrowser } from "./browser/driver.ts";
+import { ReportStore } from "./debug/reports.ts";
 import { StatusStore } from "./evals/status.ts";
 import { Executor, type ExecutorOptions } from "./exec/executor.ts";
 import { ManifestStore } from "./manifest/store.ts";
@@ -13,7 +14,12 @@ export interface Runtime {
   executor: Executor;
   store: ManifestStore;
   status: StatusStore;
+  reports: ReportStore;
   keySource: KeySource;
+  /** Kept in memory only, for the secret scan before a report leaves the machine. */
+  stateKey: string;
+  /** Write a redacted trace of every call (serve --debug or MCPA_DEBUG=1). */
+  debug: boolean;
 }
 
 export interface RuntimeOptions {
@@ -22,6 +28,7 @@ export interface RuntimeOptions {
   executor?: ExecutorOptions;
   /** Browser session-name prefix (default "mcpa"). */
   sessionPrefix?: string;
+  debug?: boolean;
 }
 
 export async function createRuntime(o: RuntimeOptions = {}): Promise<Runtime> {
@@ -44,6 +51,9 @@ export async function createRuntime(o: RuntimeOptions = {}): Promise<Runtime> {
     executor: new Executor(sessions, o.executor),
     store,
     status: new StatusStore(paths),
+    reports: new ReportStore(paths.reports, paths.traces),
     keySource: source,
+    stateKey: key,
+    debug: o.debug === true || process.env.MCPA_DEBUG === "1",
   };
 }

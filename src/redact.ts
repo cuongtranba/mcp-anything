@@ -9,13 +9,18 @@ export interface RedactContext {
   account?: string[];
   /** Values that are allowed through as-is (enum values from input schemas). */
   allowValues?: Set<string>;
+  /** Exact values to hide wherever they appear (the call's input strings), replaced with <input>. */
+  hide?: string[];
 }
 
 const PII: [RegExp, string][] = [
   [/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, "<email>"],
-  [/\+?\d[\d\s().-]{7,}\d/g, "<phone>"],
   [/\b(?:\d{1,3}\.){3}\d{1,3}\b/g, "<ip>"],
   [/\b(?:[0-9a-f]{1,4}:){4,7}[0-9a-f]{1,4}\b/gi, "<ip>"],
+  [/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, "<redacted>"],
+  // Hex tokens (CSRF, session ids) have at most 4 bits per character, so the entropy pass misses them.
+  [/\b(?=[0-9a-f]*[a-f])(?=[0-9a-f]*\d)[0-9a-f]{16,}\b/gi, "<redacted>"],
+  [/\+?\d[\d\s().-]{7,}\d/g, "<phone>"],
   [
     /\b\d{1,5}\s+[A-Z][a-z]+(?:\s+[A-Z][a-z]+)*\s+(?:Street|St|Avenue|Ave|Road|Rd|Boulevard|Blvd|Lane|Ln|Drive|Dr|Way|Court|Ct)\b\.?/g,
     "<address>",
@@ -28,6 +33,9 @@ const PERSONAL_PATH = /(\/(?:user|u|profile|people|maps\/place|maps\/dir)\/)([^/
 /** Scrub personal data and high-entropy strings out of free text. */
 export function scrubText(text: string, ctx: RedactContext = {}): string {
   let out = text;
+  for (const v of [...(ctx.hide ?? [])].sort((a, b) => b.length - a.length)) {
+    if (v.length >= 3) out = out.split(v).join("<input>");
+  }
   for (const name of ctx.account ?? []) {
     if (name && name.length >= 2) out = out.split(name).join("<me>");
   }

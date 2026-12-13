@@ -21,6 +21,14 @@ export interface DriverOptions {
   cwd: string;
 }
 
+/** One agent-browser command, as seen by an observer (no launch flags). */
+export interface CommandEvent {
+  args: string[];
+  ms: number;
+  ok: boolean;
+  error?: string;
+}
+
 export interface CmdOptions {
   timeoutMs?: number;
   stdin?: string;
@@ -54,6 +62,7 @@ function launchFlags(l: LaunchOptions): string[] {
  */
 export class AgentBrowser {
   private readonly launches = new Map<string, { flags: string[]; launched: boolean }>();
+  private readonly observers = new Map<string, (e: CommandEvent) => void>();
   private readonly env: Record<string, string>;
 
   constructor(private readonly opts: DriverOptions) {
@@ -69,16 +78,43 @@ export class AgentBrowser {
     return this.launches.has(session);
   }
 
-  /**
-   * Run one command and return its JSON `data`. Launch flags go only on the first command:
-   * repeating --state resets the page, and different flags relaunch the browser. If the daemon
-   * restarted on its own (idle timeout), the session is relaunched with its flags.
-   */
+  /** See every command sent to a session until the returned function is called. */
+  observe(session: string, fn: (e: CommandEvent) => void): () => void {
+    this.observers.set(session, fn);
+    return () => {
+      if (this.observers.get(session) === fn) this.observers.delete(session);
+    };
+  }
+
   async cmd<T = Record<string, unknown>>(
     session: string,
     args: string[],
     o: CmdOptions = {},
   ): Promise<T> {
+    const observer = this.observers.get(session);
+    if (!observer) return this.run<T>(session, args, o);
+    const start = Date.now();
+    try {
+      const data = await this.run<T>(session, args, o);
+      observer({ args, ms: Date.now() - start, ok: true });
+      return data;
+    } catch (e) {
+      observer({
+        args,
+        ms: Date.now() - start,
+        ok: false,
+        error: e instanceof Error ? e.message : String(e),
+      });
+      throw e;
+    }
+  }
+
+  /**
+   * Run one command and return its JSON `data`. Launch flags go only on the first command:
+   * repeating --state resets the page, and different flags relaunch the browser. If the daemon
+   * restarted on its own (idle timeout), the session is relaunched with its flags.
+   */
+  private async run<T>(session: string, args: string[], o: CmdOptions): Promise<T> {
     const launch = this.launches.get(session);
     const sendFlags = launch !== undefined && !launch.launched;
     const data = await this.spawn<T & { lifecycle?: { launched?: boolean } }>(
@@ -96,7 +132,7 @@ export class AgentBrowser {
     ) {
       await this.spawn(session, ["close"], "close", { timeoutMs: 20_000 }).catch(() => undefined);
       launch.launched = false;
-      return this.cmd<T>(session, args, o);
+      return this.run<T>(session, args, o);
     }
     if (launch) launch.launched = true;
     return data;

@@ -402,8 +402,8 @@ On failure, even without debug mode, the tool's error result includes `errorClas
 2. **Mask values:** every query and body value becomes `<type:len>` (for example `<string:12>`). The only exceptions are enum values from the manifest's input schema and numbers below 1000.
 3. **Response bodies:** never included, only the JSON shape (keys and types). The endpoint catalogue may show samples truncated to 80 characters after step 4.
 4. **Personal-data scrubbing** on all remaining text: emails, phone numbers, IPv4 and IPv6 addresses, street-address-like strings, numeric ids of 6 or more digits (`<id>`), the account username and display name from the profile (`<me>`), and URL path segments after `/user/`, `/u/`, `/profile`, `/people/`, `/maps/place/`, `/maps/dir/` and `facebook.com/<slug>`.
-5. **Entropy pass:** any token of 20 or more characters with entropy ≥ 3.5 bits/char becomes `<redacted>`.
-6. **Fail-closed secret scan:** before a report is shown or filed, the live cookie and token values (decrypted only in memory) and the keychain key are searched for in the final text. If any is found, the report is blocked and the reason is logged. It is never "fixed and sent anyway".
+5. **Entropy pass:** any token of 20 or more characters with entropy ≥ 3.5 bits/char becomes `<redacted>`, and so do UUIDs and hex tokens of 16 or more characters (their entropy is at most 4 bits/char, so the general pass misses many of them). The call's own input strings are replaced with `<input>` wherever they appear.
+6. **Fail-closed secret scan:** before a report is shown or filed, the live cookie and token values (decrypted only in memory) and the keychain key are searched for in the final text. If any is found, the report is blocked (`REPORT_BLOCKED`) and the reason is logged. It is never "fixed and sent anyway".
 
 ### 10.3 Report contents
 
@@ -427,7 +427,7 @@ On failure, even without debug mode, the tool's error result includes `errorClas
 1. Preview: `mcpa_report {action:"preview"}` (MCP) or `mcp-anything report <id>` (CLI). The user sees the exact body.
 2. The user confirms. In MCP this means `action:"file"` with the `confirmToken`, and the client prompts because of `openWorldHint` (plus elicitation where supported). In the CLI it is an interactive `y/N`.
 3. If `gh auth status` succeeds: `gh issue create -R cuongtranba/mcp-anything --title … --body-file … --label bug,auto-report` (or `gh issue comment` for a duplicate). Otherwise mcp-anything opens a prefilled `https://github.com/cuongtranba/mcp-anything/issues/new?title=…&body=…&labels=…` URL in the default browser. If the URL would exceed 7,500 characters, the trace is cut and the local report path is printed so the user can attach it.
-4. Nothing is ever filed without step 2. Neither tests nor evals file issues, because filing has a dry-run mode used by tests.
+4. Nothing is ever filed without step 2. `file` without the token of a preview of the same report, a reused token, or a report that changed since its preview (a new occurrence, a new matching issue) is refused with `REPORT_UNCONFIRMED`. `mcpa_report {action:"list"}` and `mcp-anything report` list the local reports. Neither tests nor evals file issues, because filing has a dry-run mode used by tests.
 
 ## 11. Security
 

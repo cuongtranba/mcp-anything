@@ -20,6 +20,11 @@ export class TokenCache {
     this.cache.clear();
   }
 
+  /** Current token values, for the secret scan before a report leaves the machine. */
+  values(): string[] {
+    return [...this.cache.values()].map((c) => c.value);
+  }
+
   async resolve(session: string, names: string[]): Promise<Record<string, string>> {
     const out: Record<string, string> = {};
     for (const name of new Set(names)) {

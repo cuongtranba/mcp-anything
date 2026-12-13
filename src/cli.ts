@@ -1,4 +1,7 @@
 #!/usr/bin/env bun
+import { prepareReport } from "./debug/assemble.ts";
+import { executeFiling, planFiling, REPO } from "./debug/filing.ts";
+import { toMcpaError } from "./errors.ts";
 import { runEvals } from "./evals/runner.ts";
 import { ManifestStore } from "./manifest/store.ts";
 import { defaultHome, ensureHome, pathsFor } from "./paths.ts";
@@ -11,10 +14,12 @@ const USAGE = `mcp-anything ${VERSION}
 Usage: mcp-anything <command> [options]
 
 Commands:
-  serve [--all] [--no-builder]   Run the MCP server on stdio
+  serve [--all] [--no-builder] [--debug]
+                                 Run the MCP server on stdio (--debug writes redacted traces)
   trust <site> [--yes]           Review a user manifest's scripts and origins, then trust it
   eval <site> [--tools a,b] [--writes] [--drift]
                                  Prove a site's tools work and update their status
+  report [<id>] [--dry-run]      List bug reports, or preview one and file it after you confirm
   --version, -v                  Print the version
   --help, -h                     Show this help
 `;
@@ -118,6 +123,56 @@ async function evalCmd(argv: string[]): Promise<number> {
   }
 }
 
+async function reportCmd(argv: string[]): Promise<number> {
+  const id = argv.find((a) => !a.startsWith("-"));
+  const rt = await createRuntime({ sessionPrefix: "mcpa-cli" });
+  try {
+    if (!id) {
+      const recs = await rt.reports.list();
+      if (!recs.length) console.log("No reports.");
+      for (const r of recs)
+        console.log(
+          `${r.reportId}  ${r.mcpTool}  ${r.failure.errorClass}  x${r.count}  ${r.lastAt}`,
+        );
+      return 0;
+    }
+    const prepared = await prepareReport(rt, id);
+    const plan = await planFiling(prepared, rt.paths.reports);
+    const where =
+      plan.mode === "gh-comment"
+        ? `a comment on ${plan.duplicateOf?.url} (an issue with the same signature)`
+        : plan.mode === "gh-create"
+          ? `a new issue on github.com/${REPO} (with gh)`
+          : `a prefilled new-issue page on github.com/${REPO} in your browser`;
+    console.log(`This would be filed as ${where}:\n\nTitle: ${plan.title}\n\n${plan.text}\n`);
+    if (flag(argv, "--dry-run")) {
+      console.log(
+        plan.command
+          ? `Dry run: would run ${JSON.stringify(plan.command)}`
+          : `Dry run: would open ${plan.url}`,
+      );
+      return 0;
+    }
+    const answer = prompt("File this report? [y/N]");
+    if (answer?.trim().toLowerCase() !== "y") {
+      console.log("Not filed.");
+      return 0;
+    }
+    if (plan.localReport) await rt.reports.writePrivate(plan.localReport, prepared.body);
+    const r = await executeFiling(plan, (p, t) => rt.reports.writePrivate(p, t));
+    console.log(r.url ? `Filed: ${r.url}` : r.output);
+    if (plan.localReport)
+      console.log(`The trace was cut to fit the URL; attach ${plan.localReport} to the issue.`);
+    return 0;
+  } catch (e) {
+    const err = toMcpaError(e);
+    console.error(`${err.errorClass}: ${err.message}`);
+    return 1;
+  } finally {
+    await rt.sessions.shutdown();
+  }
+}
+
 export async function main(argv: string[]): Promise<number> {
   const [command, ...rest] = argv;
   switch (command) {
@@ -141,6 +196,8 @@ export async function main(argv: string[]): Promise<number> {
       return trust(rest);
     case "eval":
       return evalCmd(rest);
+    case "report":
+      return reportCmd(rest);
     default:
       console.error(`Unknown command: ${command}\n\n${USAGE}`);
       return 2;

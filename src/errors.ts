@@ -15,7 +15,9 @@ export type ErrorClass =
   | "NOT_FOUND"
   | "UNTRUSTED_MANIFEST"
   | "STATE_NOT_ENCRYPTED"
-  | "KEY_UNAVAILABLE";
+  | "KEY_UNAVAILABLE"
+  | "REPORT_BLOCKED"
+  | "REPORT_UNCONFIRMED";
 
 export interface ErrorDetail {
   /** The failure happened before anything was sent to the site, so a retry cannot duplicate a write. */
@@ -60,6 +62,17 @@ export const STOPPING: ReadonlySet<ErrorClass> = new Set([
   "UNTRUSTED_MANIFEST",
   "STATE_NOT_ENCRYPTED",
   "KEY_UNAVAILABLE",
+]);
+
+/** Failures that point at a broken manifest or runtime, so a bug report can help. */
+export const REPORTABLE: ReadonlySet<ErrorClass> = new Set([
+  "OUTCOME_UNKNOWN",
+  "BROWSER_ERROR",
+  "REQUEST_FAILED",
+  "SELECT_MISMATCH",
+  "OUTPUT_INVALID",
+  "STEP_FAILED",
+  "TOKEN_FAILED",
 ]);
 
 export function toMcpaError(e: unknown): McpaError {

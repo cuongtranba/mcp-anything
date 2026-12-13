@@ -5,7 +5,11 @@ import { TEST_KEY } from "./e2e-env.ts";
 export const CLI = new URL("../src/cli.ts", import.meta.url).pathname;
 
 /** Start `mcp-anything serve` as a real subprocess and connect an MCP client to it over stdio. */
-export async function connect(home: string, args: string[] = []): Promise<Client> {
+export async function connect(
+  home: string,
+  args: string[] = [],
+  extraEnv: Record<string, string> = {},
+): Promise<Client> {
   const client = new Client({ name: "mcpa-test", version: "0.0.0" });
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(process.env)) if (v !== undefined) env[k] = v;
@@ -13,7 +17,7 @@ export async function connect(home: string, args: string[] = []): Promise<Client
     new StdioClientTransport({
       command: "bun",
       args: [CLI, "serve", ...args],
-      env: { ...env, MCPA_HOME: home, MCPA_STATE_KEY: TEST_KEY },
+      env: { ...env, MCPA_HOME: home, MCPA_STATE_KEY: TEST_KEY, ...extraEnv },
       stderr: "pipe",
     }),
   );
@@ -21,9 +25,13 @@ export async function connect(home: string, args: string[] = []): Promise<Client
 }
 
 /** Run the CLI as a subprocess. */
-export async function cli(home: string, args: string[]): Promise<{ code: number; out: string }> {
+export async function cli(
+  home: string,
+  args: string[],
+  extraEnv: Record<string, string> = {},
+): Promise<{ code: number; out: string }> {
   const proc = Bun.spawn(["bun", CLI, ...args], {
-    env: { ...process.env, MCPA_HOME: home, MCPA_STATE_KEY: TEST_KEY },
+    env: { ...process.env, MCPA_HOME: home, MCPA_STATE_KEY: TEST_KEY, ...extraEnv },
     stdout: "pipe",
     stderr: "pipe",
     stdin: "ignore",

@@ -57,6 +57,7 @@ export async function runUiStrategy(x: ExecContext, steps: UiStep[], input: Ctx)
   };
 
   for (const [i, step] of steps.entries()) {
+    const started = Date.now();
     try {
       if ("open" in step) {
         const url = renderUrl(step.open, input);
@@ -144,7 +145,9 @@ export async function runUiStrategy(x: ExecContext, steps: UiStep[], input: Ctx)
       if (("click" in step || "press" in step) && x.manifest.auth) {
         await checkSignals(x.manifest, x.sessions, { url: await b.url(s).catch(() => undefined) });
       }
+      x.trace?.add("step", { i, kind: Object.keys(step)[0], ok: true, ms: Date.now() - started });
     } catch (e) {
+      x.trace?.add("step", { i, kind: Object.keys(step)[0], ok: false, ms: Date.now() - started });
       if (
         e instanceof McpaError &&
         e.errorClass !== "BROWSER_ERROR" &&

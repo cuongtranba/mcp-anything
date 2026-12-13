@@ -22,6 +22,7 @@ export async function runRequestStrategy(
     const tokens = tokenNames.length ? await x.tokens.resolve(x.session, tokenNames) : {};
     const rendered = renderRequest(s.request, { ...input, tokens });
     let res: Awaited<ReturnType<typeof pageFetch>>;
+    const started = Date.now();
     try {
       res = await pageFetch(x.browser, x.session, rendered, x.requestTimeoutMs);
     } catch (e) {
@@ -31,6 +32,11 @@ export async function runRequestStrategy(
         preSend: false,
       });
     }
+    x.trace?.add("request", {
+      endpoint: x.trace.where(where),
+      status: res.status,
+      ms: Date.now() - started,
+    });
     await checkSignals(x.manifest, x.sessions, {
       status: res.status,
       url: res.url,
@@ -50,7 +56,9 @@ export async function runRequestStrategy(
       });
     }
     try {
-      return select(parseBody(res, s.response.format), s.select);
+      const body = parseBody(res, s.response.format);
+      x.trace?.add("response", { shape: x.trace.shape(body) });
+      return select(body, s.select);
     } catch (e) {
       const err = e as McpaError;
       throw new McpaError(err.errorClass, err.message, {

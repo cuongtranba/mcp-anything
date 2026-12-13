@@ -199,6 +199,18 @@ export function startFixture(): Fixture {
             session.csrf,
           );
         }
+        case "GET /profile": {
+          // Like many real pages: inline state carrying values from the cookies, and personal data.
+          const prefs = (req.headers.get("cookie") ?? "")
+            .split(/;\s*/)
+            .filter((c) => c && !c.startsWith("sid="));
+          return page(
+            "Profile",
+            `<script>window.__state = ${JSON.stringify({ prefs })};</script>
+             <p class="me">Signed in as ${esc(session.user)}. Contact: ${esc(session.user)}.smith@example.com, +1 (415) 555-0134. Last order 123456789.</p>`,
+            session.csrf,
+          );
+        }
         case "GET /api/me":
           return Response.json({ user: { name: session.user } });
         case "GET /api/notes/search": {

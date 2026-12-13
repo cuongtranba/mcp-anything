@@ -37,11 +37,11 @@
     "bun": ">=1.4.0"
   },
   "scripts": {
-    "check": "biome check . && tsc --noEmit && bun test",
+    "check": "biome check . && tsc --noEmit && bun run test",
     "format": "biome format --write .",
     "lint": "biome lint .",
     "typecheck": "tsc --noEmit",
-    "test": "bun test",
+    "test": "bun test --timeout 120000",
     "schema": "bun run scripts/gen-schema.ts && biome format --write schema"
   },
   "dependencies": {

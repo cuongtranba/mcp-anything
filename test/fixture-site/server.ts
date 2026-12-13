@@ -46,6 +46,8 @@ export interface Fixture {
   notes: Map<string, Note>;
   /** Live session ids (the values of the sid cookie). */
   sessionIds(): string[];
+  /** Live CSRF tokens (the csrf-token meta values). */
+  csrfTokens(): string[];
   stop(): void;
 }
 
@@ -132,8 +134,24 @@ export function startFixture(): Fixture {
           return page(
             "Fixture Notes",
             `<h1>Hello ${esc(session.user)}</h1>
-             <form action="/search"><input name="q" placeholder="Search notes"><button>Search</button></form>
-             <a href="/new">New note</a>`,
+             <form id="live"><input name="q" placeholder="Search notes"><button type="submit">Search</button></form>
+             <ul class="live"></ul><div class="detail"></div>
+             <a href="/new">New note</a>
+             <script>
+               document.querySelector("#live").addEventListener("submit", async (ev) => {
+                 ev.preventDefault();
+                 const q = new FormData(ev.target).get("q");
+                 const r = await fetch("/api/notes/search?" + new URLSearchParams({ q, limit: "10" }));
+                 const items = (await r.json()).data.items;
+                 const ul = document.querySelector("ul.live");
+                 ul.replaceChildren(...items.map((n) => Object.assign(document.createElement("li"), { textContent: n.title })));
+                 if (items[0]) {
+                   const g = await fetch("/graphql", { method: "POST", headers: { "content-type": "application/json" },
+                     body: JSON.stringify({ operationName: "NoteById", query: "query NoteById($id: ID!) { note(id: $id) { id title body } }", variables: { id: items[0].id } }) });
+                   document.querySelector(".detail").textContent = (await g.json()).data.note.body;
+                 }
+               });
+             </script>`,
             session.csrf,
           );
         case "GET /search":
@@ -230,6 +248,7 @@ export function startFixture(): Fixture {
     writes,
     notes,
     sessionIds: () => [...sessions.keys()],
+    csrfTokens: () => [...sessions.values()].map((s) => s.csrf),
     stop: () => server.stop(true),
   };
 }

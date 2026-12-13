@@ -26,7 +26,7 @@ const ajv = new Ajv({ strict: false, useDefaults: true, allErrors: true });
 /** Runs manifest tools: input checks, pacing, strategy order, fallback and write safety. */
 export class Executor {
   private readonly limiters = new Map<string, SiteLimiter>();
-  private readonly tokens = new Map<string, TokenCache>();
+  private readonly tokens = new Map<string, { m: Manifest; cache: TokenCache }>();
   private readonly validators = new WeakMap<object, ValidateFunction>();
 
   constructor(
@@ -43,7 +43,7 @@ export class Executor {
     m: Manifest,
     toolName: string,
     rawInput: unknown,
-    opts: { strategyIndex?: number } = {},
+    opts: { strategyIndex?: number; session?: string } = {},
   ): Promise<CallResult> {
     const tool = m.tools.find((t) => t.name === toolName);
     if (!tool) throw new McpaError("NOT_FOUND", `${m.site.id} has no tool "${toolName}"`);
@@ -56,7 +56,7 @@ export class Executor {
     const isWrite = tool.effect !== "read";
     const limiter = this.limiter(m);
     return limiter.run(isWrite, async () => {
-      const session = await this.sessions.ensure(m);
+      const session = opts.session ?? (await this.sessions.ensure(m));
       await this.sessions.ensureOnOrigin(m, session);
       const ctx: ExecContext = {
         browser: this.sessions.browser,
@@ -144,11 +144,10 @@ export class Executor {
   }
 
   private tokenCache(m: Manifest): TokenCache {
-    let t = this.tokens.get(m.site.id);
-    if (!t) {
-      t = new TokenCache(this.sessions.browser, m);
-      this.tokens.set(m.site.id, t);
-    }
-    return t;
+    const hit = this.tokens.get(m.site.id);
+    if (hit && hit.m === m) return hit.cache;
+    const cache = new TokenCache(this.sessions.browser, m);
+    this.tokens.set(m.site.id, { m, cache });
+    return cache;
   }
 }

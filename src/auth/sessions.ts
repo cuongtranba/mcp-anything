@@ -18,7 +18,7 @@ export interface SiteProfile {
   statusAt?: string;
 }
 
-const STEALTH_ARGS = ["--disable-blink-features=AutomationControlled"];
+export const STEALTH_ARGS = ["--disable-blink-features=AutomationControlled"];
 const RESAVE_MS = 5 * 60_000;
 
 /** Owns login, the per-site runtime browser session, and the encrypted state files. */
@@ -99,7 +99,7 @@ export class Sessions {
           }));
           if (check.ok) {
             const ua = await this.browser.evaluate<string>(session, "navigator.userAgent");
-            await this.saveFrom(id, session);
+            await this.saveState(id, session);
             await this.browser.close(this.runtimeSession(id));
             this.started.delete(id);
             return this.updateProfile(id, {
@@ -171,7 +171,7 @@ export class Sessions {
     const id = m.site.id;
     if (!this.started.has(id) || !(await this.hasState(id))) return;
     if (Date.now() - (this.lastSaved.get(id) ?? 0) < RESAVE_MS) return;
-    await this.saveFrom(id, this.runtimeSession(id));
+    await this.saveState(id, this.runtimeSession(id));
   }
 
   async logout(siteId: string): Promise<void> {
@@ -190,13 +190,14 @@ export class Sessions {
   async shutdown(): Promise<void> {
     for (const id of [...this.started]) {
       if (await this.hasState(id))
-        await this.saveFrom(id, this.runtimeSession(id)).catch(() => undefined);
+        await this.saveState(id, this.runtimeSession(id)).catch(() => undefined);
       await this.browser.close(this.runtimeSession(id));
     }
     this.started.clear();
   }
 
-  private async saveFrom(siteId: string, session: string): Promise<void> {
+  /** Save a session's cookies and storage as the site's encrypted state (plaintext is refused). */
+  async saveState(siteId: string, session: string): Promise<void> {
     const plain = this.stateFile(siteId);
     await this.browser.cmd(session, ["state", "save", plain]);
     if (await Bun.file(plain).exists()) {

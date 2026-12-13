@@ -1,0 +1,285 @@
+import { chmod, mkdir, readdir, rm, stat } from "node:fs/promises";
+import { join } from "node:path";
+import { STEALTH_ARGS } from "../auth/sessions.ts";
+import { McpaError } from "../errors.ts";
+import type { Locator } from "../manifest/schema.ts";
+import type { Runtime } from "../runtime.ts";
+import {
+  buildCatalog,
+  type Catalog,
+  type CatalogEndpoint,
+  type HarEntry,
+  type ProbeAction,
+  summarize,
+} from "./catalog.ts";
+
+export interface ProbeState {
+  site: string;
+  session: string;
+  url: string;
+  origins: string[];
+  actions: ProbeAction[];
+  captureId: string;
+  dir: string;
+}
+
+export type ActTarget = Locator | { ref: string };
+
+export interface ActInput {
+  action: "open" | "click" | "fill" | "type" | "press" | "scroll" | "wait" | "snapshot" | "back";
+  url?: string;
+  target?: ActTarget;
+  value?: string;
+  key?: string;
+  direction?: "up" | "down";
+  px?: number;
+  ms?: number;
+  text?: string;
+}
+
+const RAW_MAX_AGE_MS = 24 * 3_600_000;
+const SNAPSHOT_MAX = 8000;
+
+function describe(t: ActTarget | undefined): string {
+  if (!t) return "";
+  if ("ref" in t) return t.ref;
+  const [k, v] = Object.entries(t)[0] as [string, string];
+  return "role" in t && t.name ? `${t.role} "${t.name}"` : `${k} "${v}"`;
+}
+
+/** Probe sessions: a logged-in browser the host agent drives while a HAR records the traffic. */
+export class Probes {
+  private readonly active = new Map<string, ProbeState>();
+  /** Origins and start URL of the last probe per site, so trials work after the probe stopped. */
+  private readonly recent = new Map<string, { url: string; origins: string[] }>();
+
+  constructor(private readonly rt: Runtime) {}
+
+  get(site: string): ProbeState | undefined {
+    return this.active.get(site);
+  }
+
+  /** Where a site was last probed (running or stopped). */
+  context(site: string): { url: string; origins: string[] } | undefined {
+    return this.active.get(site) ?? this.recent.get(site);
+  }
+
+  async start(o: { site: string; url: string; origins?: string[]; headed?: boolean }) {
+    const known = this.rt.store.get(o.site)?.manifest;
+    const origins = [
+      ...new Set(
+        [new URL(o.url).origin, ...(o.origins ?? []), ...(known?.site.origins ?? [])].map(
+          (x) => new URL(x).origin,
+        ),
+      ),
+    ];
+    const session = `mcpa-probe-${o.site}`;
+    const b = this.rt.browser;
+    await b.close(session);
+    const profile = await this.rt.sessions.profile(o.site);
+    const state = (await this.rt.sessions.hasState(o.site))
+      ? this.rt.sessions.encryptedStateFile(o.site)
+      : undefined;
+    b.setLaunch(session, {
+      headed: o.headed ?? false,
+      args: STEALTH_ARGS,
+      ...(state ? { state } : {}),
+      ...(profile.userAgent ? { userAgent: profile.userAgent } : {}),
+    });
+    await b.cmd(session, ["open", "about:blank"]);
+    await b.cmd(session, ["network", "har", "start"]);
+    const captureId = `${o.site}/${new Date().toISOString().replace(/[:.]/g, "-")}`;
+    const dir = join(this.rt.paths.captures, captureId);
+    await mkdir(dir, { recursive: true, mode: 0o700 });
+    const st: ProbeState = {
+      site: o.site,
+      session,
+      url: o.url,
+      origins,
+      actions: [],
+      captureId,
+      dir,
+    };
+    this.active.set(o.site, st);
+    const opened = await this.act(o.site, { action: "open", url: o.url });
+    const webmcpTools = await this.webmcp(session);
+    return { captureId, origins, loggedInState: Boolean(state), ...opened, webmcpTools };
+  }
+
+  async act(site: string, a: ActInput): Promise<{ url: string; snapshot: string }> {
+    const st = this.require(site);
+    const b = this.rt.browser;
+    const s = st.session;
+    const t = a.target;
+    const targetArgs = (verb: string, ...values: string[]): string[] => {
+      if (!t) throw new McpaError("INPUT_INVALID", `${a.action} needs a target`);
+      if ("ref" in t) return [verb, t.ref, ...values];
+      if ("css" in t) return [verb, t.css, ...values];
+      if ("role" in t)
+        return ["find", "role", t.role, verb, ...values, ...(t.name ? ["--name", t.name] : [])];
+      const [kind, v] = Object.entries(t)[0] as [string, string];
+      return ["find", kind, v, verb, ...values];
+    };
+    const typed = a.action === "fill" || a.action === "type" ? a.value : undefined;
+    st.actions.push({
+      at: Date.now(),
+      label:
+        `${a.action} ${a.action === "open" ? a.url : describe(t)}${a.key ? ` ${a.key}` : ""}`.trim(),
+      ...(typed ? { typed } : {}),
+    });
+    switch (a.action) {
+      case "open": {
+        if (!a.url) throw new McpaError("INPUT_INVALID", "open needs a url");
+        const origin = new URL(a.url).origin;
+        if (!st.origins.includes(origin))
+          throw new McpaError(
+            "INPUT_INVALID",
+            `${origin} is outside this probe's origins (${st.origins.join(", ")})`,
+          );
+        await b.cmd(s, ["open", a.url]);
+        break;
+      }
+      case "click":
+        await b.cmd(s, targetArgs("click"));
+        break;
+      case "fill":
+        await b.cmd(s, targetArgs("fill", a.value ?? ""));
+        break;
+      case "type":
+        await b.cmd(s, targetArgs("type", a.value ?? ""));
+        break;
+      case "press":
+        await b.cmd(s, ["press", a.key ?? "Enter"]);
+        break;
+      case "scroll":
+        await b.cmd(s, ["scroll", a.direction ?? "down", String(a.px ?? 600)]);
+        break;
+      case "wait":
+        if (a.text) await b.cmd(s, ["wait", "--text", a.text]);
+        else if (t && "css" in t) await b.cmd(s, ["wait", t.css]);
+        else await b.cmd(s, ["wait", String(Math.min(a.ms ?? 1000, 15_000))]);
+        break;
+      case "back":
+        await b.cmd(s, ["back"]);
+        break;
+      case "snapshot":
+        break;
+      default:
+        throw new McpaError("INPUT_INVALID", `unknown action ${String(a.action)}`);
+    }
+    await b.cmd(s, ["wait", "--load", "networkidle"], { timeoutMs: 15_000 }).catch(() => undefined);
+    const snap = await b.cmd<{ snapshot?: string }>(s, ["snapshot", "-i", "-c"]);
+    const text = snap.snapshot ?? "";
+    return {
+      url: await b.url(s),
+      snapshot: text.length > SNAPSHOT_MAX ? `${text.slice(0, SNAPSHOT_MAX)}\n… (truncated)` : text,
+    };
+  }
+
+  /** Stop recording, build the redacted catalogue, optionally keep the probe's login as the site's state. */
+  async stop(site: string, o: { saveLogin?: boolean; keepRaw?: boolean } = {}) {
+    const st = this.require(site);
+    const b = this.rt.browser;
+    const raw = join(st.dir, "raw.har");
+    try {
+      await b.cmd(st.session, ["network", "har", "stop", raw]);
+      await chmod(raw, 0o600).catch(() => undefined);
+      const har = (await Bun.file(raw).json()) as { log: { entries: HarEntry[] } };
+      const cookies = (
+        await b.cmd<{ cookies: { name: string; value: string }[] }>(st.session, ["cookies"])
+      ).cookies;
+      const metas = await b.evaluate<{ name: string; content: string }[]>(
+        st.session,
+        `[...document.querySelectorAll("meta[name][content]")].map((m) => ({ name: m.getAttribute("name"), content: m.getAttribute("content") }))`,
+      );
+      const profile = await this.rt.sessions.profile(site);
+      const account = Object.values(profile.account ?? {}).filter(
+        (v): v is string => typeof v === "string",
+      );
+      const catalog = buildCatalog({
+        captureId: st.captureId,
+        site,
+        origins: st.origins,
+        entries: har.log.entries,
+        actions: st.actions,
+        cookies,
+        metas: metas ?? [],
+        webmcpTools: await this.webmcp(st.session),
+        redact: { account },
+      });
+      await Bun.write(join(st.dir, "catalog.json"), `${JSON.stringify(catalog, null, 2)}\n`);
+      if (o.saveLogin) {
+        await this.rt.sessions.saveState(site, st.session);
+        const ua = await b.evaluate<string>(st.session, "navigator.userAgent");
+        await this.rt.sessions.updateProfile(site, {
+          userAgent: ua.replace("HeadlessChrome", "Chrome"),
+          status: "active",
+        });
+      }
+      return summarize(catalog);
+    } finally {
+      if (!o.keepRaw) await rm(raw, { force: true });
+      await b.close(st.session);
+      this.active.delete(site);
+      this.recent.set(site, { url: st.url, origins: st.origins });
+    }
+  }
+
+  async endpoint(captureId: string, endpointId: string): Promise<CatalogEndpoint> {
+    if (captureId.includes("..")) throw new McpaError("INPUT_INVALID", "bad captureId");
+    const f = Bun.file(join(this.rt.paths.captures, captureId, "catalog.json"));
+    if (!(await f.exists())) throw new McpaError("NOT_FOUND", `no capture ${captureId}`);
+    const cat = (await f.json()) as Catalog;
+    const e = cat.endpoints.find((x) => x.id === endpointId);
+    if (!e) throw new McpaError("NOT_FOUND", `no endpoint ${endpointId} in ${captureId}`);
+    return e;
+  }
+
+  /** Delete raw HAR files older than a day (kept only with keepRaw). */
+  async sweep(): Promise<void> {
+    const root = this.rt.paths.captures;
+    for (const site of await readdir(root).catch(() => [])) {
+      for (const cap of await readdir(join(root, site)).catch(() => [])) {
+        const raw = join(root, site, cap, "raw.har");
+        const s = await stat(raw).catch(() => undefined);
+        if (s && Date.now() - s.mtimeMs > RAW_MAX_AGE_MS) await rm(raw, { force: true });
+      }
+    }
+  }
+
+  async closeAll(): Promise<void> {
+    for (const st of this.active.values()) await this.rt.browser.close(st.session);
+    this.active.clear();
+  }
+
+  private require(site: string): ProbeState {
+    const st = this.active.get(site);
+    if (!st)
+      throw new McpaError(
+        "NOT_FOUND",
+        `no probe running for ${site}; call builder_probe_start first`,
+      );
+    return st;
+  }
+
+  private async webmcp(session: string): Promise<Catalog["webmcpTools"]> {
+    try {
+      const data = await this.rt.browser.cmd<{
+        tools?: {
+          name: string;
+          description?: string;
+          inputSchema?: unknown;
+          annotations?: { readOnlyHint?: boolean };
+        }[];
+      }>(session, ["webmcp", "list"]);
+      return (data.tools ?? []).map((t) => ({
+        name: t.name,
+        description: t.description ?? "",
+        inputSchema: t.inputSchema ?? {},
+        readOnly: t.annotations?.readOnlyHint === true,
+      }));
+    } catch {
+      return [];
+    }
+  }
+}

@@ -35,7 +35,7 @@ mcp-anything is the engine, the CLI and the builder. Each site lives in its own 
 | [mcp-facebook](https://github.com/cuongtranba/mcp-facebook) | Facebook (your profile) | list your posts, post (Only me), delete |
 | [mcp-google-maps](https://github.com/cuongtranba/mcp-google-maps) | Google Maps | search places, read a place (read-only, no login) |
 
-Using a site package:
+Using a site package (until the packages are on npm, use `github:cuongtranba/mcp-<site>` in place of `<package>`, and add the server by hand: `claude mcp add mcp-<site> -- bunx github:cuongtranba/mcp-<site> serve`):
 
 ```sh
 bunx <package> install --client claude-code   # or claude-desktop, cursor, print: adds the package as its own MCP server

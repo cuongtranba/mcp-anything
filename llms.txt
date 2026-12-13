@@ -10,7 +10,13 @@
 
 ## Work on it
 
-- [AGENTS.md](AGENTS.md): repo map, commands, invariants, test rules, gotchas, release
+- [Docs index](docs/README.md): every doc, by reader
+- [AGENTS.md](AGENTS.md): repo map, commands, invariants, test rules, gotchas, release, where knowledge lives
+- [Contributing](docs/contributing.md): find precedent, record decisions, which docs to update, checks
+- [Decisions](docs/decisions/README.md): numbered ADRs (D1–D9 are 0001–0009), open questions, proposals
+- [Flows](docs/flows.md): build, tool call, fallback and write safety, tool status, login, bug report, release, with code and tests
+- [Glossary](docs/glossary.md): the project's words
+- [Writing style](docs/writing-style.md): how docs and agent guidance are written
 - [SPEC](docs/SPEC.md): architecture, manifest schema, MCP tools, request-vs-UI rules, auth, evals, redaction, security, site packages (§14)
 - [PLAN](docs/PLAN.md): milestones and the check that proves each
 - [Manifest JSON schema](schema/manifest.schema.json)

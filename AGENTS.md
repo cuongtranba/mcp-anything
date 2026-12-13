@@ -1,6 +1,6 @@
 # AGENTS.md — mcp-anything
 
-Instructions for any coding agent (Claude Code, Codex, Cursor, Gemini, Copilot) working **on this repository**. Users of mcp-anything want [docs/GETTING-STARTED.md](docs/GETTING-STARTED.md) instead.
+Instructions for any coding agent (Claude Code, Codex, Cursor, Gemini, Copilot) working **on this repository**. Users of mcp-anything want [docs/GETTING-STARTED.md](docs/GETTING-STARTED.md) instead. Every doc is listed in [docs/README.md](docs/README.md).
 
 ## What this is
 
@@ -9,9 +9,20 @@ mcp-anything turns a website into an MCP server that works through the user's ow
 - `mcp-anything <url>` copies `template/` into `./mcp-<site>` and opens the user's agent there.
 - That agent follows `skill/SKILL.md` with the `builder_*` MCP tools to probe the site and write the manifest.
 - The engine replays the site's own request inside the page when it is stable, and drives the UI when it is not.
-- **mcp-anything never calls an LLM.** The user's agent is the brain (SPEC D1). Never add an LLM API dependency.
+- **mcp-anything never calls an LLM.** The user's agent is the brain (D1, [ADR 0001](docs/decisions/0001-the-host-agent-is-the-brain.md)). Never add an LLM API dependency.
 
-The full design is in [docs/SPEC.md](docs/SPEC.md); §14 covers site packages. Milestones and their checks are in [docs/PLAN.md](docs/PLAN.md).
+## Where knowledge lives
+
+| Question | Look in |
+| --- | --- |
+| Was this decided, and why? | [docs/decisions/](docs/decisions/README.md) (ADRs; D1–D9 are 0001–0009) |
+| How is it designed? | [docs/SPEC.md](docs/SPEC.md) (§ numbers are stable; §14 is site packages) |
+| Which code and tests own a flow? | [docs/flows.md](docs/flows.md) |
+| What does a word mean? | [docs/glossary.md](docs/glossary.md) |
+| How do I change things and keep docs true? | [docs/contributing.md](docs/contributing.md) |
+| How should docs read? | [docs/writing-style.md](docs/writing-style.md) |
+| What did each milestone prove? | [docs/PLAN.md](docs/PLAN.md) (M0–M11) |
+| What did live sites teach? | [skill/SKILL.md](skill/SKILL.md) "Lessons from real sites" |
 
 ## Commands
 
@@ -55,17 +66,19 @@ Gate on the real exit code. Never pipe `bun run check` through `tail` or `head` 
 | `src/index.ts` | The public API. Tests and site packages import only from here. |
 | `skill/SKILL.md` | The builder skill shipped to users (and copied into every site package). |
 | `test/` | Tests; `test/fixture-site/` is a local Bun site used by the end-to-end tests. |
-| `docs/` | GETTING-STARTED (users), SPEC (design), PLAN (milestones). |
+| `docs/` | [README](docs/README.md) (index), GETTING-STARTED (users), SPEC (design), flows, decisions (ADRs), glossary, contributing, writing style, PLAN (milestones). |
 
 ## Invariants: do not break
 
-1. **Secrets never leave the machine.** No cookie, token, key, username or id in manifests, traces, reports, logs or test output. Redaction fails closed: a report that still contains a live secret is blocked, never "fixed and sent".
-2. **Browser isolation.** The driver uses its own agent-browser config and namespace. Never `--cdp`, `--auto-connect` or `--profile` (`auth/import.ts` reads cookies from the user's browser once and is the only exception).
-3. **Write safety.** No fallback after a step marked `submits`. Ambiguous writes return `OUTCOME_UNKNOWN`. Site pushback returns `RATE_LIMITED` and stops.
-4. **Nothing is filed without confirmation.** Filing needs the `confirmToken` of the exact previewed body.
-5. **Manifests are code.** Page scripts may not use fetch, XHR, cookies or storage (JS tripwire lint). Manifests in `~/.mcp-anything/sites` are served only after `trust`; a site package's own manifest is trusted.
-6. **One schema.** `src/manifest/schema.ts` is the source; `schema/manifest.schema.json` is generated (CI fails on drift).
-7. **Builder actions stay allowlisted.** No eval passthrough, network routing, cookie or state commands through `builder_act`.
+Each links the ADR that records it. Breaking one needs a new ADR and the owner's OK first.
+
+1. **Secrets never leave the machine.** No cookie, token, key, username or id in manifests, traces, reports, logs or test output. Redaction fails closed: a report that still contains a live secret is blocked, never "fixed and sent". ([0005](docs/decisions/0005-redacted-reports-filed-only-after-confirmation.md))
+2. **Browser isolation.** The driver uses its own agent-browser config and namespace. Never `--cdp`, `--auto-connect` or `--profile` (`auth/import.ts` reads cookies from the user's browser once and is the only exception). ([0010](docs/decisions/0010-browser-isolation.md), [0016](docs/decisions/0016-login-import-from-a-signed-in-browser.md))
+3. **Write safety.** No fallback after a step marked `submits`. Ambiguous writes return `OUTCOME_UNKNOWN`. Site pushback returns `RATE_LIMITED` and stops. ([0011](docs/decisions/0011-writes-never-fall-back-after-a-possible-send.md), [0017](docs/decisions/0017-site-pushback-stops-the-call.md))
+4. **Nothing is filed without confirmation.** Filing needs the `confirmToken` of the exact previewed body. ([0005](docs/decisions/0005-redacted-reports-filed-only-after-confirmation.md))
+5. **Manifests are code.** Page scripts may not use fetch, XHR, cookies or storage (JS tripwire lint). Manifests in `~/.mcp-anything/sites` are served only after `trust`; a site package's own manifest is trusted. ([0013](docs/decisions/0013-manifests-are-code-trust-before-serve.md))
+6. **One schema.** `src/manifest/schema.ts` is the source; `schema/manifest.schema.json` is generated (CI fails on drift). ([0021](docs/decisions/0021-one-manifest-schema-source.md))
+7. **Builder actions stay allowlisted.** No eval passthrough, network routing, cookie or state commands through `builder_act`. ([0010](docs/decisions/0010-browser-isolation.md))
 
 ## Tests
 
@@ -90,7 +103,11 @@ Follow `skill/SKILL.md`, especially "Lessons from real sites". Use the user's ow
 
 ## Changing things
 
-- Commits go straight to `main` (the owner's choice for this repo); CI must stay green. Fetch first.
-- Update in the same commit: `docs/SPEC.md` for behaviour or design, `CHANGELOG.md` for anything user-visible, `README.md` and `docs/GETTING-STARTED.md` for commands and flows, `skill/SKILL.md` and `template/AGENTS.md` for how agents build sites.
+- Commits go straight to `main` (the owner's choice for this repo, [ADR 0020](docs/decisions/0020-commits-go-straight-to-main.md)); CI must stay green. Fetch first. When the owner asks for a branch or a worktree, use one and do not merge.
+- **Find precedent first.** Before designing, search [docs/decisions/](docs/decisions/README.md), the SPEC section, [docs/flows.md](docs/flows.md) and `git log --grep`. Reuse the glossary's words. If an ADR covers it, follow it or amend it; never contradict it silently.
+- **Capture decisions.** A choice that constrains later work (a public contract, a safety rule, a dependency, a process) gets a new ADR with sources, per [docs/decisions/README.md](docs/decisions/README.md#write-a-decision). Never edit an old ADR's body: add a new one and point the old status line at it. No evidence yet? Put it under Open questions or Proposals there.
+- **Docs move with the change**, in the same commit: `docs/SPEC.md` for behaviour or design, `docs/flows.md` when a flow's steps change, an ADR for a decision, `docs/glossary.md` for a new term, `CHANGELOG.md` for anything user-visible, `README.md` and `docs/GETTING-STARTED.md` for commands and flows, `skill/SKILL.md` and `template/AGENTS.md` for how agents build sites. The full table is in [docs/contributing.md](docs/contributing.md#update-docs-with-the-change).
+- **Keep ids.** Never rename `docs/SPEC.md`, `docs/PLAN.md`, `docs/GETTING-STARTED.md`, or renumber a § section, a D or ADR number, or a milestone: code, rules, PRs and other repos link to them.
+- **Validate** before calling it done: run the `verify-change` skill (`bun run check`, plus `smoke` and `schema` when they apply). For docs, check links, anchors and Mermaid as in [docs/contributing.md](docs/contributing.md#check-docs).
 - **Release:** bump `version` in `package.json`, add a `CHANGELOG.md` entry, push to `main`, wait for green CI, then (with the owner's OK) `git tag vX.Y.Z && git push origin vX.Y.Z`. `.github/workflows/release.yml` publishes through npm trusted publishing; there is no npm token.
 - Project skills for agents: `.claude/skills/verify-change` (run the gates and report), `.claude/skills/release`, `.claude/skills/mcp-anything` (the builder skill, to build a site from this checkout), `.claude/skills/agent-browser` (the browser CLI). Path-scoped rules are in `.claude/rules/`. Any agent can read these files directly.

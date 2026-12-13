@@ -15,17 +15,19 @@ probe the site → catalogue its API requests and UI actions → map them to MCP
 
 ### Decisions (already made)
 
-| # | Decision |
-|---|----------|
-| D1 | **The host agent is the brain.** mcp-anything ships *builder* MCP tools and a skill. The user's own agent (Claude Code, Kanna, Cursor) names the tools, picks parameters and writes evals. mcp-anything needs no LLM API key. |
-| D2 | **One engine, one manifest per site.** mcp-anything is the engine, CLI, builder and template. Each site is a **site package** in its own repo: a declarative `manifest.json` plus a one-line command that runs the engine for that site (§14). `mcp-anything serve` still serves manifests kept in `~/.mcp-anything/sites`. |
-| D3 | **Hybrid execution.** Replay the site's own request when it is stable. Drive the UI when the request is signed, bound to a token that can't be extracted, or breaks. |
-| D4 | **Headed login, encrypted state.** The user logs in once in a visible window. The state is saved AES-256-GCM encrypted, and the key lives in the OS keychain. Runs are headless after that. |
-| D5 | **Debug mode and self-reporting.** Failures produce a redacted report that the user previews and confirms before it is filed against `cuongtranba/mcp-anything`. |
-| D6 | **Bun, published to npm**, with a one-command `install` into MCP clients. |
-| D7 | **MVP eval targets: Google Maps, Facebook (personal account), Reddit.** |
-| D8 | **Full read/write in the MVP.** Write tools run like read tools. Their live evals post for real and then delete what they posted. |
-| D9 | **Live evals run on the user's main accounts.** The user accepts the ban risk. The tool keeps traffic human-paced and stops at the first challenge (§12). |
+Each decision has a record with its context, consequences and sources in [decisions/](decisions/README.md); later decisions are listed there too. The D ids stay.
+
+| # | Decision | Record |
+|---|----------|--------|
+| D1 | **The host agent is the brain.** mcp-anything ships *builder* MCP tools and a skill. The user's own agent (Claude Code, Kanna, Cursor) names the tools, picks parameters and writes evals. mcp-anything needs no LLM API key. | [ADR 0001](decisions/0001-the-host-agent-is-the-brain.md) |
+| D2 | **One engine, one manifest per site.** mcp-anything is the engine, CLI, builder and template. Each site is a **site package** in its own repo: a declarative `manifest.json` plus a one-line command that runs the engine for that site (§14). `mcp-anything serve` still serves manifests kept in `~/.mcp-anything/sites`. | [ADR 0002](decisions/0002-one-engine-one-manifest-per-site.md) |
+| D3 | **Hybrid execution.** Replay the site's own request when it is stable. Drive the UI when the request is signed, bound to a token that can't be extracted, or breaks. | [ADR 0003](decisions/0003-hybrid-execution-request-then-ui.md) |
+| D4 | **Headed login, encrypted state.** The user logs in once in a visible window. The state is saved AES-256-GCM encrypted, and the key lives in the OS keychain. Runs are headless after that. | [ADR 0004](decisions/0004-headed-login-encrypted-state.md) |
+| D5 | **Debug mode and self-reporting.** Failures produce a redacted report that the user previews and confirms before it is filed against `cuongtranba/mcp-anything`. | [ADR 0005](decisions/0005-redacted-reports-filed-only-after-confirmation.md) |
+| D6 | **Bun, published to npm**, with a one-command `install` into MCP clients. | [ADR 0006](decisions/0006-bun-published-to-npm.md) |
+| D7 | **MVP eval targets: Google Maps, Facebook (personal account), Reddit.** | [ADR 0007](decisions/0007-mvp-sites-google-maps-facebook-reddit.md) |
+| D8 | **Full read/write in the MVP.** Write tools run like read tools. Their live evals post for real and then delete what they posted. | [ADR 0008](decisions/0008-full-read-write-with-self-cleaning-write-evals.md) |
+| D9 | **Live evals run on the user's main accounts.** The user accepts the ban risk. The tool keeps traffic human-paced and stops at the first challenge (§12). | [ADR 0009](decisions/0009-live-evals-on-main-accounts-at-human-pace.md) |
 
 ### Non-goals
 
@@ -314,6 +316,8 @@ The rendered request is embedded only as a `JSON.stringify` literal, so input da
 - Auth errors (`SESSION_EXPIRED`, `LOGIN_REQUIRED`) and `CHALLENGE_REQUIRED` never fall back. They stop the call.
 
 ## 8. Auth and session lifecycle
+
+The login paths, including a login imported from the user's browser, are drawn in [flows.md](flows.md#login-and-session).
 
 ```mermaid
 stateDiagram-v2

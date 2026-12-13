@@ -1,5 +1,7 @@
 # mcp-anything — MVP Plan
 
+This is the milestone record for 0.1.0 and 0.2.0: what each milestone built and the check that proved it. Milestone ids (M0–M11) stay as they are. Decisions made along the way are in [decisions/](decisions/README.md); the PR-per-milestone delivery below was the practice until 0.1.0, and commits now go to `main` ([ADR 0020](decisions/0020-commits-go-straight-to-main.md)).
+
 Each milestone ends with a **check** that proves it. Every milestone also has to pass the shared gate, `bun run check` (Biome format and lint, `tsc --noEmit`, `bun test`), on the current tree. Section numbers (§) refer to [SPEC.md](SPEC.md).
 
 ## Delivery

@@ -51,6 +51,8 @@ Same commit, every time the change touches what a reader sees:
 
 Skip docs for a refactor or test change that no reader can see. Remove guidance the change made stale; do not leave two versions.
 
+In Claude Code, a Stop hook ([`scripts/docs-sync-hook.ts`](../scripts/docs-sync-hook.ts), wired in `.claude/settings.json`) checks this table before the agent ends its turn. It compares the working tree and unpushed commits with the upstream branch and, when code changed without its docs, sends the agent back once with the list. The agent then updates the docs or says why no reader can see the change. Change the hook's rules when you change this table.
+
 ## Check your change
 
 ```sh

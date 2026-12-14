@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 — 2026-12-14
+
+Log in from wherever you are.
 
 - **Login links:** a tool that hits a login wall (`LOGIN_REQUIRED`, `SESSION_EXPIRED`, `CHALLENGE_REQUIRED`) now gives a one-time link (`/login/<ticket>`, valid 10 minutes) where you log in or solve the security check. On a client that can open URLs (MCP URL elicitation), the call asks it to open the link and carries on with its result once you are logged in. That happens for reads, and for writes only when nothing reached the site. A write that may have reached it still stops, with the link and a note to check first.
 - **Log in from anywhere:** `serve --login-view window|stream`. `window` (the default on stdio and loopback) opens the login window on the server's machine. `stream` (the default off loopback) shows the login page live in the link's web page, after you type the approval code the server printed, so you can log in from another computer or a phone. `mcpa_login` gives a link in the stream view.

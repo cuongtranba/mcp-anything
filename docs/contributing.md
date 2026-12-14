@@ -74,6 +74,7 @@ CI's `perf` job fails a push or pull request when a call sends a different numbe
 - A count changed on purpose, fewer or more: `bun run bench:update`, commit the baseline, and say in the commit why the count changed.
 - A timing failure: rerun `bun run bench:ab <base>` locally. A real slowdown is fixed, not waved through; the step summary of the job shows the table.
 - A new scenario goes in `bench/run.ts`, then `bench:update`.
+- A change to how the builder or the engine finds elements: run `bun run bench:locators` for HEAD and with `--src` for the base checkout, and put both tables in the commit or PR. It gates nothing; it shows lookup cost per locator kind, locale replay, and what a snapshot ref clicks after the page re-rendered ([0029](decisions/0029-builder-act-checks-a-ref-against-its-snapshot-name.md)).
 
 ### Check docs
 

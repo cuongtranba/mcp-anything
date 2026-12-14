@@ -3,6 +3,8 @@
 ## Unreleased
 
 - **UI steps that work in every language:** `builder_act` now returns `locator` for `click`, `fill` and `type`: a unique CSS selector for the element built from attributes such as `name`, `type`, `id` or a test id, never from its text, label or placeholder, which follow the account's language ("Tìm kiếm" instead of "Search"). `builder_validate` and `builder_write` return `warnings` for UI steps that still find an element by visible words; they do not block the write.
+- **Fix:** `builder_act` on a snapshot ref clicked another item when the page had reused the ref's node for it, as virtualized lists do (a ref for "Buy 1" clicked "Buy 2"). It now checks that the element still shows the name the snapshot gave it; if not, it acts on the one element with that name, or fails without acting when there is none or several. No extra agent-browser command.
+- **`bun run bench:locators`:** a report-only benchmark of locator kinds, locale replay and snapshot refs after re-renders, on the fixture site.
 
 ## 0.5.0 — 2026-12-14
 

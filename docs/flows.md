@@ -25,7 +25,8 @@ flowchart TB
   D --> E["agent follows skill/SKILL.md"]
   E --> F["builder_probe_start, builder_act x2"]
   F --> G["builder_probe_stop: endpoint catalogue"]
-  G --> H["builder_try_request / builder_try_ui"]
+  G --> G2["builder_endpoint: draft request"]
+  G2 --> H["builder_try_request, tryWithout / builder_try_ui"]
   H --> I["builder_validate, then builder_write"]
   I --> J["builder_eval"]
   J -->|a tool fails| H
@@ -33,7 +34,7 @@ flowchart TB
 ```
 
 - Code: [`src/scaffold.ts`](../src/scaffold.ts), [`src/server/builder.ts`](../src/server/builder.ts), [`src/probe/`](../src/probe/), [`src/site-package.ts`](../src/site-package.ts).
-- Tests: [`test/site-package.e2e.test.ts`](../test/site-package.e2e.test.ts) (scaffold, write, serve, install), [`test/builder.e2e.test.ts`](../test/builder.e2e.test.ts) (probe, catalogue, replay verdict, write).
+- Tests: [`test/site-package.e2e.test.ts`](../test/site-package.e2e.test.ts) (scaffold, write, serve, install), [`test/builder.e2e.test.ts`](../test/builder.e2e.test.ts) (probe, catalogue, links and tokens, draft request, replay verdict, `tryWithout`, html extract, write).
 - Agent steps in detail: [`skill/SKILL.md`](../skill/SKILL.md) "The loop".
 
 ## A site tool call

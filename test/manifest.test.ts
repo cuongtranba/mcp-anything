@@ -96,6 +96,22 @@ describe("validateManifest", () => {
     ]);
   });
 
+  test("rejects an html response without extract, and an extract that fetches", async () => {
+    const missing = await issuesAfter((m) => {
+      m.tools[0].strategies[0].response = { format: "html" };
+    });
+    expect(missing.map((i) => [i.path, i.code])).toEqual([
+      ["tools[0].strategies[0].extract", "extract"],
+    ]);
+    const fetching = await issuesAfter((m) => {
+      m.tools[0].strategies[0].response = { format: "html" };
+      m.tools[0].strategies[0].extract = { js: "return fetch('/x')" };
+    });
+    expect(fetching.map((i) => [i.path, i.code])).toEqual([
+      ["tools[0].strategies[0].extract.js", "js-forbidden"],
+    ]);
+  });
+
   test("requires write tools to have a cleanup eval", async () => {
     const issues = await issuesAfter((m) => {
       m.tools[2].evals = [];

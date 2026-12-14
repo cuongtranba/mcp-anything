@@ -8,7 +8,7 @@ The first nine are the decisions SPEC §1 calls D1–D9; the SPEC table keeps th
 
 - **[0001](0001-the-host-agent-is-the-brain.md)** (D1) — The host agent is the brain; mcp-anything never calls an LLM. _accepted._
 - **[0002](0002-one-engine-one-manifest-per-site.md)** (D2) — One engine, one declarative manifest per site. _accepted, amended._
-- **[0003](0003-hybrid-execution-request-then-ui.md)** (D3) — Hybrid execution: replay the site's request, else drive the UI. _accepted._
+- **[0003](0003-hybrid-execution-request-then-ui.md)** (D3) — Hybrid execution: replay the site's request, else drive the UI. _accepted, amended._
 - **[0004](0004-headed-login-encrypted-state.md)** (D4) — Headed login once, encrypted state, key in the OS keychain. _accepted, amended._
 - **[0005](0005-redacted-reports-filed-only-after-confirmation.md)** (D5) — Debug traces and bug reports: redacted, filed only after confirmation. _accepted._
 - **[0006](0006-bun-published-to-npm.md)** (D6) — Bun, published to npm, one-command install. _accepted, amended._
@@ -31,6 +31,7 @@ The first nine are the decisions SPEC §1 calls D1–D9; the SPEC table keeps th
 - **[0023](0023-mcp-sdk-v2-and-protocol-2026-07-28.md)** — The MCP server uses SDK v2 and speaks protocol 2026-07-28 and the 2025 revisions. _accepted._
 - **[0024](0024-http-serving-needs-oauth-and-the-users-approval.md)** — HTTP serving needs OAuth and the user's approval. _accepted, amended._
 - **[0025](0025-login-links-resume-the-call.md)** — A login wall gives a login link, and the call carries on after it. _accepted._
+- **[0026](0026-request-strategies-read-html-and-the-probe-drafts-requests.md)** — A request strategy can read server-rendered HTML, and the probe drafts the request. _accepted._
 
 ## Write a decision
 

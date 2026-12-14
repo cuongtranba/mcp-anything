@@ -269,6 +269,9 @@ export class Probes {
         st.session,
         `[...document.querySelectorAll("meta[name][content]")].map((m) => ({ name: m.getAttribute("name"), content: m.getAttribute("content") }))`,
       );
+      const page = await b
+        .evaluate<string>(st.session, "document.documentElement.outerHTML")
+        .catch(() => undefined);
       const profile = await this.rt.sessions.profile(site);
       const account = Object.values(profile.account ?? {}).filter(
         (v): v is string => typeof v === "string",
@@ -281,6 +284,7 @@ export class Probes {
         actions: st.actions,
         cookies,
         metas: metas ?? [],
+        pages: page ? [page] : [],
         webmcpTools: await this.webmcp(st.session),
         redact: { account },
       });

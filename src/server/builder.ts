@@ -1,5 +1,5 @@
-import { McpaError } from "../errors.ts";
-import { Manifest, RequestStrategy, UiStep } from "../manifest/schema.ts";
+import { McpaError, STOPPING } from "../errors.ts";
+import { Manifest, type RequestSpec, RequestStrategy, UiStep } from "../manifest/schema.ts";
 import { validateManifest } from "../manifest/validate.ts";
 import type { ActInput, Probes } from "../probe/probes.ts";
 import { sampleOf, shapeOf } from "../redact.ts";
@@ -73,6 +73,40 @@ function tryManifest(
       parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; "),
     );
   return parsed.data;
+}
+
+/**
+ * The request without one field: "query:name", "header:name", or "body:name" (a form field, or a
+ * dotted path in a JSON body). Throws INPUT_INVALID when the request has no such field.
+ */
+function withoutField(req: RequestSpec, field: string): RequestSpec {
+  const at = field.indexOf(":");
+  const loc = field.slice(0, at);
+  const name = field.slice(at + 1);
+  const r = structuredClone(req);
+  const missing = () =>
+    new McpaError("INPUT_INVALID", `tryWithout: the request has no ${field}`, { preSend: true });
+  if (loc === "query") {
+    if (!r.query || !(name in r.query)) throw missing();
+    delete r.query[name];
+  } else if (loc === "header") {
+    const key = Object.keys(r.headers ?? {}).find((h) => h.toLowerCase() === name.toLowerCase());
+    if (!key || !r.headers) throw missing();
+    delete r.headers[key];
+  } else if (loc === "body" && r.body && "form" in r.body) {
+    if (!(name in r.body.form)) throw missing();
+    delete r.body.form[name];
+  } else if (loc === "body" && r.body && "json" in r.body) {
+    const parts = name.split(".");
+    const last = parts.pop() as string;
+    let cur: unknown = r.body.json;
+    for (const p of parts) cur = (cur as Record<string, unknown> | undefined)?.[p];
+    if (!cur || typeof cur !== "object" || !(last in cur)) throw missing();
+    delete (cur as Record<string, unknown>)[last];
+  } else throw missing();
+  if (r.query && !Object.keys(r.query).length) delete r.query;
+  if (r.headers && !Object.keys(r.headers).length) delete r.headers;
+  return r;
 }
 
 async function liveSecrets(d: BuilderDeps, site: string): Promise<string[]> {
@@ -167,7 +201,7 @@ export function builderTools(d: BuilderDeps): ToolDef[] {
     {
       name: "builder_probe_stop",
       description:
-        "Stop recording and return the endpoint catalogue: the site's own API requests grouped into templates, with which parameters are inputs, which fields are volatile (signatures, nonces) and which come from cookies or meta tags (tokens). saveLogin keeps the probe's login as the site's encrypted session. The raw recording is deleted.",
+        "Stop recording and return the endpoint catalogue: the site's own API requests grouped into templates, with which parameters are inputs, which fields are volatile (signatures, nonces), which come from cookies, meta tags or the page's HTML (tokens), and which came from an earlier response (links). otherOrigins lists data requests to origins outside the probe's, which were left out. saveLogin keeps the probe's login as the site's encrypted session. The raw recording is deleted.",
       inputSchema: objectSchema(
         { site: { type: "string" }, saveLogin: { type: "boolean" }, keepRaw: { type: "boolean" } },
         ["site"],
@@ -188,7 +222,7 @@ export function builderTools(d: BuilderDeps): ToolDef[] {
     },
     {
       name: "builder_endpoint",
-      description: `Full redacted detail for one catalogue endpoint: parameters with sample values, body format, response format, JSON shape and a scrubbed sample. ${UNTRUSTED}`,
+      description: `Full redacted detail for one catalogue endpoint: parameters with sample values, token sources and links to earlier responses, body format, response format, JSON shape, a scrubbed sample, and a draft request strategy (with its tokens, inputs and notes) to try with builder_try_request. ${UNTRUSTED}`,
       inputSchema: objectSchema({ captureId: { type: "string" }, endpointId: { type: "string" } }, [
         "captureId",
         "endpointId",
@@ -210,7 +244,7 @@ export function builderTools(d: BuilderDeps): ToolDef[] {
     {
       name: "builder_try_request",
       description:
-        "Try a candidate request strategy in the live session and get a replay verdict. For reads it runs the request twice with the same input, once with altInput (if given) and once after reloading the start page, and checks status and response shape. Writes run once. Declare dynamic values as tokens (cookie, meta, eval, regex, request) and reference them as {{tokens.name}}.",
+        "Try a candidate request strategy in the live session and get a replay verdict. For reads it runs the request twice with the same input, once with altInput (if given) and once after reloading the start page, and checks status and response shape. Writes run once. Declare dynamic values as tokens (cookie, meta, eval, regex, request) and reference them as {{tokens.name}}. builder_endpoint's draft is a starting point. For reads, tryWithout sends the request once more per listed field, leaving that field out, and reports which fields are needed; minimalRequest is the request without the ones that are not.",
       inputSchema: objectSchema(
         {
           site: { type: "string" },
@@ -218,12 +252,26 @@ export function builderTools(d: BuilderDeps): ToolDef[] {
             type: "object",
             description: "RequestSpec: method, url, query, headers, body",
           },
-          response: { type: "object", description: '{"format":"json"|"json-xssi"|"text"}' },
+          response: {
+            type: "object",
+            description: '{"format":"json"|"json-xssi"|"text"|"html"}',
+          },
+          extract: {
+            type: "object",
+            description:
+              'For an html response: {"js": "…"}, a page script that reads the parsed response as doc (the input is params) and returns JSON. It may only read the DOM.',
+          },
           select: { description: "select spec applied to the response" },
           input: { type: "object" },
           altInput: { type: "object" },
           tokens: { type: "object" },
           effect: { type: "string", enum: ["read", "write", "destructive"] },
+          tryWithout: {
+            type: "array",
+            items: { type: "string" },
+            description:
+              'Reads only: fields to try leaving out, as "query:name", "header:name" or "body:name" (a form field, or a dotted path in a JSON body). Each costs one more request.',
+          },
         },
         ["site", "request"],
       ),
@@ -236,10 +284,19 @@ export function builderTools(d: BuilderDeps): ToolDef[] {
             kind: "request",
             request: args.request,
             ...(args.response ? { response: args.response } : {}),
+            ...(args.extract ? { extract: args.extract } : {}),
             ...(args.select !== undefined ? { select: args.select } : {}),
           });
           const m = tryManifest(d, site, args.tokens, effect, strategy);
           const input = (args.input as Record<string, unknown>) ?? {};
+          const tryWithout = (args.tryWithout as string[] | undefined) ?? [];
+          if (tryWithout.length && effect !== "read")
+            throw new McpaError(
+              "INPUT_INVALID",
+              "tryWithout runs only for reads: it sends the request again once per field",
+              { preSend: true },
+            );
+          for (const f of tryWithout) withoutField(strategy.request, f);
           const session = sessionFor(site);
           const run = (inp: Record<string, unknown>) =>
             rt.executor.call(m, "try", inp, { ...(session ? { session } : {}) });
@@ -284,9 +341,43 @@ export function builderTools(d: BuilderDeps): ToolDef[] {
             await attempt("after reloading the start page", input);
           }
           const replayable = checks.every((c) => c.passed);
+          const without: { field: string; needed: boolean; detail?: string }[] = [];
+          let minimalRequest: RequestSpec | undefined;
+          if (replayable && tryWithout.length) {
+            const shape = JSON.stringify(shapeOf(first));
+            /** Why the request fails without the fields, or undefined when it still works. */
+            const problem = async (request: RequestSpec): Promise<string | undefined> => {
+              const mm = tryManifest(d, site, args.tokens, effect, { ...strategy, request });
+              try {
+                const r = await rt.executor.call(mm, "try", input, {
+                  ...(session ? { session } : {}),
+                });
+                return JSON.stringify(shapeOf(r.output)) === shape
+                  ? undefined
+                  : "the response shape changed";
+              } catch (e) {
+                const err = e as McpaError;
+                // A challenge or pushback stops the whole trial, as it stops a tool call.
+                if (STOPPING.has(err.errorClass)) throw err;
+                return `${err.errorClass}: ${err.message}`;
+              }
+            };
+            let minimal = strategy.request;
+            for (const field of tryWithout) {
+              const why = await problem(withoutField(strategy.request, field));
+              without.push({ field, needed: why !== undefined, ...(why ? { detail: why } : {}) });
+              if (!why) minimal = withoutField(minimal, field);
+            }
+            const dropped = without.filter((w) => !w.needed).length;
+            // One field was already tried on its own; several must also work left out together.
+            if (dropped === 1 || (dropped > 1 && !(await problem(minimal))))
+              minimalRequest = minimal;
+          }
           return ok({
             verdict: replayable ? "replayable" : "not_replayable",
             checks,
+            ...(without.length ? { without } : {}),
+            ...(minimalRequest ? { minimalRequest } : {}),
             ...(first !== undefined ? { shape: shapeOf(first), sample: sampleOf(first) } : {}),
           });
         } catch (e) {

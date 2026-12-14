@@ -104,10 +104,17 @@ export const UiStep = z.union([
   }),
 ]);
 
+/** A request strategy's response may also be html: a server-rendered page or fragment that extract reads. */
+export const StrategyResponseSpec = z.strictObject({
+  format: z.enum(["json", "json-xssi", "text", "html"]).default("json"),
+});
+
 export const RequestStrategy = z.strictObject({
   kind: z.literal("request"),
   request: RequestSpec,
-  response: ResponseSpec.default({ format: "json" }),
+  response: StrategyResponseSpec.default({ format: "json" }),
+  /** For an html response: a page script given the parsed response as `doc` and the input as `params`. */
+  extract: z.strictObject({ js: z.string() }).optional(),
   select: SelectSpec.optional(),
 });
 export const UiStrategy = z.strictObject({

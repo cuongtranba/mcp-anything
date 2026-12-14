@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Request strategies read server-rendered HTML:** `"response": {"format": "html"}` with an `extract.js` that gets the response as `doc` (parsed, its scripts never run) and returns JSON. A results page the site renders on the server is now one in-page fetch instead of opening, waiting for and scrolling the page.
+- **The catalogue gets the agent to a request faster:** a value found in a page's inline script state becomes a suggested `regex` token instead of a volatile field; a field whose value came from an earlier response is linked to it (`links`); data requests to other origins are listed (`otherOrigins`) instead of dropped without a word; and `builder_endpoint` returns a **draft request** to start `builder_try_request` from.
+- **`builder_try_request` `tryWithout`:** for reads, sends the request once more per listed field without it and reports which fields are needed, with `minimalRequest`.
+
 - **Fix:** a probe now catalogues a JSON API that the site serves as `application/javascript` or `text/plain` (VnExpress's `/microservice/weather`). The catalogue dropped it as a static script.
 - **Fix:** a `triggeredBy` label for an action without a target read `press  Enter`, with two spaces.
 - **Fix:** a probe now catalogues a page that an action opens in a new tab. agent-browser's recording missed a new tab's first load, so a site whose search opens its results in a new tab (VnExpress) had no search endpoint in the catalogue. The probe now opens that URL again in the new tab, on the site's origins only.

@@ -26,12 +26,15 @@ Where the manifest lives:
 3. **Probe each goal twice.** With `builder_act`, perform every flow as a user would, twice with different inputs (two searches, two posts). Use refs from the latest snapshot (`{"ref":"@e3"}`) while exploring.
 4. **Read the catalogue.** `builder_probe_stop` (with `saveLogin: true` if the user logged in during the probe) returns endpoints grouped into templates, with:
    - `inputs`: parameters that carried what you typed, which become tool inputs,
-   - `volatile`: fields that change on every request (signatures, nonces), a warning sign for replay,
-   - `tokens`: fields whose values come from a cookie or meta tag, which become `tokens`,
+   - `volatile`: fields that change on every request (signatures, nonces) and that no cookie, meta tag or page HTML explains, a warning sign for replay,
+   - `tokens`: fields whose values come from a cookie, a meta tag or the page's HTML (a `regex` token), which become `tokens`,
+   - `links`: fields whose value came from an earlier response (a result's id, a cursor), which become inputs fed by that read,
    - `triggeredBy`: the action that caused the request.
-   Use `builder_endpoint` for the full shape and a scrubbed sample. Ignore telemetry and anything unrelated to the goals.
-5. **Choose a strategy per tool** (order matters, and later entries are fallbacks):
-   - **request**: the site's own JSON or GraphQL call, replayed inside the page. Use it when `builder_try_request` says `replayable`: same input twice gives the same shape, different input gives different content, and it still works after a reload. Volatile fields must either be droppable (test by leaving them out) or come from a token.
+   `otherOrigins` lists data requests to other hosts, which the catalogue left out. If one looks like the site's API, probe again with that origin in `origins`.
+   Use `builder_endpoint` for the full shape, a scrubbed sample and a **draft request**. Ignore telemetry and anything unrelated to the goals.
+5. **Choose a strategy per tool** (order matters, and later entries are fallbacks). Try a request first for every tool; it is one fetch where the UI is a page load, waits and scrolling. Use UI only when the request is not replayable, and tell the user why.
+   - **request**: the site's own JSON, GraphQL or server-rendered HTML call, replayed inside the page. Start from the endpoint's draft: pass its `strategy.request` and `tokens` to `builder_try_request`, declare its `inputs` in the tool's input schema, and read its `notes`. Use it when the verdict is `replayable`: same input twice gives the same shape, different input gives different content, and it still works after a reload. Volatile fields must either be droppable or come from a token: list the doubtful fields in `tryWithout` and keep `minimalRequest`.
+   - **html responses**: when the data comes as a server-rendered page or fragment (catalogue `kind: "html"`), use `"response": {"format": "html"}` and an `extract.js` that reads `doc` (the parsed response) and returns JSON. It is the same kind of script as a UI `extract.js`, without waiting or scrolling: the response holds what the server sent.
    - **ui**: drive the page with durable locators (`role`+`name`, `label`, `placeholder`, `text`, `testid`, `css`, never `@eN` refs) and an `extract.js` that returns JSON. Use it when the request is signed, tied to a token you cannot read, or not replayable. Check it with `builder_try_ui`.
    - Give every important read tool **both** a request and a UI strategy, so that it survives API changes.
    - For writes, mark the step that submits with `"submits": true`. mcp-anything never falls back after that step, because a double post is worse than an error.
@@ -93,6 +96,8 @@ Rules worth remembering:
 - Every `write` tool needs an eval with `cleanup` (usually its delete tool) and ideally a `verify` read. A `destructive` tool is covered by being another eval's cleanup.
 - GraphQL sites often send `variables` as a JSON string inside a form body: `"body": { "form": { "doc_id": "123", "variables": { "json": { "id": "{{id}}" } } } }`.
 - Responses that start with `)]}'` use `"response": { "format": "json-xssi" }`.
+- A server-rendered response uses `"response": { "format": "html" }, "extract": { "js": "return { items: [...doc.querySelectorAll('li.result')].map(…) }" }`. `doc` is the parsed response, `params` the input; links resolve against the response URL.
+- A `regex` token reads the page the session is on (and the start page when that fails), so a token that only one page carries needs that page as `startUrl` or a `request` token.
 
 ## Lessons from real sites
 

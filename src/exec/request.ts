@@ -3,10 +3,21 @@ import type { RequestStrategy } from "../manifest/schema.ts";
 import { select } from "../manifest/select.ts";
 import { collectPlaceholders, renderRequest } from "../manifest/template.ts";
 import type { ExecContext } from "./context.ts";
-import { pageFetch, parseBody } from "./page-fetch.ts";
+import { type PageResponse, pageFetch, parseBody } from "./page-fetch.ts";
 import { checkSignals } from "./signals.ts";
 
 type RequestStrategyT = (typeof RequestStrategy)["_output"];
+
+/** The data the extract script made of an html response. */
+function extracted(res: PageResponse): unknown {
+  const e = res.extracted;
+  if (!e || e.error !== undefined)
+    throw new McpaError(
+      "SELECT_MISMATCH",
+      `extract failed on the html response: ${e?.error ?? "no extract script"}`,
+    );
+  return e.value;
+}
 
 /** Replay the site's own request from inside the page, then shape the response. */
 export async function runRequestStrategy(
@@ -24,7 +35,13 @@ export async function runRequestStrategy(
     let res: Awaited<ReturnType<typeof pageFetch>>;
     const started = Date.now();
     try {
-      res = await pageFetch(x.browser, x.session, rendered, x.requestTimeoutMs);
+      res = await pageFetch(
+        x.browser,
+        x.session,
+        rendered,
+        x.requestTimeoutMs,
+        s.response.format === "html" && s.extract ? { js: s.extract.js, params: input } : undefined,
+      );
     } catch (e) {
       const err = e as McpaError;
       throw new McpaError(err.errorClass ?? "REQUEST_FAILED", err.message, {
@@ -64,7 +81,8 @@ export async function runRequestStrategy(
       });
     }
     try {
-      const body = parseBody(res, s.response.format);
+      const body =
+        s.response.format === "html" ? extracted(res) : parseBody(res, s.response.format);
       x.trace?.add("response", { shape: x.trace.shape(body) });
       return select(body, s.select);
     } catch (e) {

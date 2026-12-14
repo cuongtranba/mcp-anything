@@ -635,9 +635,19 @@
                         "format": {
                           "default": "json",
                           "type": "string",
-                          "enum": ["json", "json-xssi", "text"]
+                          "enum": ["json", "json-xssi", "text", "html"]
                         }
                       },
+                      "additionalProperties": false
+                    },
+                    "extract": {
+                      "type": "object",
+                      "properties": {
+                        "js": {
+                          "type": "string"
+                        }
+                      },
+                      "required": ["js"],
                       "additionalProperties": false
                     },
                     "select": {

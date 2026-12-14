@@ -1,6 +1,6 @@
 # 0003 Hybrid execution: replay the site's request, else drive the UI
 
-Date: 2026-12-13. Status: accepted. Alias: SPEC decision **D3**.
+Date: 2026-12-13. Status: accepted, amended. Alias: SPEC decision **D3**. Amended by [0026](0026-request-strategies-read-html-and-the-probe-drafts-requests.md) (html responses, drafted requests).
 
 ## Context
 

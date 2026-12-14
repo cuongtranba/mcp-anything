@@ -23,7 +23,7 @@ export type ValidateResult =
 
 const SECRET_NAME = /cookie|authorization|token|csrf|xsrf|session|secret|passw|api[-_]?key|sig/i;
 /** Keys whose literal values are identifiers, not secrets (persisted-query hashes, doc ids). */
-const NOT_SECRET_KEY = /hash|doc_?id|query_?id|operation|friendly_name/i;
+export const NOT_SECRET_KEY = /hash|doc_?id|query_?id|operation|friendly_name/i;
 const FORBIDDEN_JS: [RegExp, string][] = [
   [/\bfetch\s*\(/, "fetch("],
   [/XMLHttpRequest/, "XMLHttpRequest"],
@@ -200,6 +200,21 @@ function checkStrategy(
   if (s.kind === "request") {
     checkRequest(s.request, `${sp}.request`, allowed);
     selectCheck(s.select, `${sp}.select`, add);
+    if (s.response.format === "html" && !s.extract)
+      add(
+        `${sp}.extract`,
+        "extract",
+        "an html response needs extract.js to turn the page into data",
+      );
+    if (s.extract) {
+      if (s.response.format !== "html")
+        add(
+          `${sp}.extract`,
+          "extract",
+          'extract runs only on an html response (response.format "html")',
+        );
+      lintJs(s.extract.js, `${sp}.extract.js`, add);
+    }
     return;
   }
   s.steps.forEach((step: UiStep, i) => {

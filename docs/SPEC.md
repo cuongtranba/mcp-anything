@@ -169,7 +169,7 @@ A manifest is JSON. The zod schema in `src/manifest/schema.ts` is the single sou
           "request": { "method": "GET", "url": "https://www.reddit.com/search.json",
                        "query": { "q": "{{query}}", "limit": "{{limit}}" },
                        "headers": { "accept": "application/json" } },
-          "response": { "format": "json" },                // json | json-xssi (strips )]}') | text
+          "response": { "format": "json" },                // json | json-xssi (strips )]}') | text | html (needs extract)
           "select": { "items": { "from": "data.children[]",
                                  "fields": { "title": "data.title", "subreddit": "data.subreddit",
                                              "score": "data.score", "permalink": "data.permalink" } } } },
@@ -198,18 +198,18 @@ A manifest is JSON. The zod schema in `src/manifest/schema.ts` is the single sou
 
 ### `select`, a small path language
 
-`a.b[0].c` reads one value, and `a.b[].c` maps over an array. A `{from, fields}` object builds an array of records. That is the whole language. Anything harder belongs in a `ui` `extract.js` step.
+`a.b[0].c` reads one value, and `a.b[].c` maps over an array. A `{from, fields}` object builds an array of records. That is the whole language. Anything harder belongs in an `extract.js`: a request strategy's, for an `html` response, or a `ui` step's.
 
 ### Strategy kinds
 
 | kind | When to use | Runs as |
 |------|-------------|---------|
-| `request` | The request passed the replay rules in §7. | An in-page `fetch` through `agent-browser eval`, using a fixed wrapper with `credentials: "include"` (§7.3) |
+| `request` | The request passed the replay rules in §7. | An in-page `fetch` through `agent-browser eval`, using a fixed wrapper with `credentials: "include"` (§7.3). With `"response": {"format": "html"}`, its `extract.js` turns the server-rendered response into JSON in the same call. |
 | `ui` | Anything else: signed requests, tokens that can't be extracted, flows without a usable API. | A sequence of steps run through agent-browser |
 
 **UI steps:** `open`, `wait` (`target` | `text` | `url` | `load` | `ms`), `click` (a CSS target is scrolled into view first), `fill`, `type`, `press`, `select`, `scroll` (`direction`, `px`, `times`), `extract` (`js` | `text` | `attr`), and `assert` (`target` exists, `text` present or `url` matches; used as the success signal for writes).
 
-**Targets** are durable locators, never snapshot `@eN` refs (refs change on every snapshot): `{role, name, exact?}` (the name matches as a case-insensitive substring unless `exact` is set), `{label}`, `{placeholder}`, `{text}`, `{testid}` or `{css}`. They map to `agent-browser find …` or a CSS selector. `extract.js` and `tokens.eval.js` are function bodies that receive `params` and return JSON-serializable data.
+**Targets** are durable locators, never snapshot `@eN` refs (refs change on every snapshot): `{role, name, exact?}` (the name matches as a case-insensitive substring unless `exact` is set), `{label}`, `{placeholder}`, `{text}`, `{testid}` or `{css}`. They map to `agent-browser find …` or a CSS selector. `extract.js` and `tokens.eval.js` are function bodies that receive `params` and return JSON-serializable data. A request strategy's `extract.js` also receives `doc`, the response parsed with `DOMParser` (its scripts never run; relative links resolve against the response URL).
 
 ### Annotations
 
@@ -227,8 +227,9 @@ A manifest is JSON. The zod schema in `src/manifest/schema.ts` is the single sou
 - Every placeholder refers to a declared input property or token.
 - Each eval's `input` validates against the tool's `input` schema.
 - Every `write` or `destructive` tool has at least one eval with a `cleanup` (§9), or is marked `"evalWrites": false` with a reason.
+- A request strategy with an `html` response has an `extract.js`, and only an `html` response has one.
 - **No-secrets lint:** a header whose name matches `/cookie|authorization|token|csrf|session|secret|api[-_]?key|sig/i` must have a `{{tokens.*}}` value, never a literal. Literal strings longer than 24 characters that look high-entropy (base64 or hex, Shannon entropy ≥ 3.5 bits/char) are rejected in headers, query values and bodies. When a state file exists, the validator also decrypts the live cookie values *in memory* and rejects any manifest that contains one.
-- **JS lint** for `extract.js` and `tokens.eval.js`: references to `fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource`, `sendBeacon`, `import(`, `document.cookie`, `localStorage`, `sessionStorage`, `indexedDB`, `postMessage` and `new Image` are rejected. This is a tripwire, not a sandbox. §11 explains the trust model.
+- **JS lint** for every `extract.js` (UI steps and request strategies) and `tokens.eval.js`: references to `fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource`, `sendBeacon`, `import(`, `document.cookie`, `localStorage`, `sessionStorage`, `indexedDB`, `postMessage` and `new Image` are rejected. This is a tripwire, not a sandbox. §11 explains the trust model.
 
 ## 5. MCP tools
 
@@ -257,8 +258,8 @@ A call that hits a login wall gives a login link and, when it can run again safe
 | `builder_probe_start {site, url, headed?}` | Opens (or reuses) the site session, starts a HAR and clears the request log. It returns an interactive snapshot, any WebMCP tools, and the login state. |
 | `builder_act {site, action, ...}` | Drives the probe session with allowlisted actions: `open`, `click`, `fill`, `type`, `press`, `scroll`, `wait`, `snapshot`, `back`. Returns a fresh snapshot. The agent runs each flow at least twice with different inputs. |
 | `builder_probe_stop {site}` | Stops the HAR and builds the **endpoint catalogue** (§6). Returns it redacted. The raw HAR stays local. |
-| `builder_endpoint {captureId, endpointId}` | Full redacted detail of one endpoint: the request template guess, parameters that vary, the response JSON shape, and a truncated sample. |
-| `builder_try_request {site, request, params, tokens?}` | Runs a candidate `request` strategy in the live session and returns status, a redacted response shape and the replay verdict (§7). |
+| `builder_endpoint {captureId, endpointId}` | Full redacted detail of one endpoint: the request template guess, parameters that vary, their token sources and links, the response JSON shape, a truncated sample, and a **draft request**: a request strategy with inputs and tokens as placeholders, safe constants kept literal, and volatile, secret or personal values left out, each with a note. |
+| `builder_try_request {site, request, input, tokens?, response?, extract?, select?, tryWithout?}` | Runs a candidate `request` strategy in the live session and returns status, a redacted response shape and the replay verdict (§7). For reads, `tryWithout` sends the request once more per listed field without it, says which fields are needed, and returns `minimalRequest`. |
 | `builder_try_ui {site, steps, params}` | Runs candidate `ui` steps and returns the extracted output or the step that failed, with a snapshot. |
 | `builder_validate {manifest}` | Runs schema and lint checks without writing. |
 | `builder_write {manifest}` | Validates, shows a diff against the current manifest, bumps the version, writes the file, and records trust (the user saw the diff through their agent). |
@@ -274,7 +275,9 @@ The **skill** (`skill/SKILL.md`, also served as the MCP prompt `build-site` and 
 4. **Catalogue**, built locally from the HAR:
    - Keep `xhr`/`fetch`/`document` entries on `site.origins` and drop known telemetry (`/collect`, `/track`, `/beacon`, `/log`, `/ping`, analytics domains) and static assets. A response whose body is JSON is data, not a static asset, even when the site labels it `application/javascript` or `text/plain`.
    - **Group** by method and path template. Path segments that differ between captures, or look like ids (numeric, base36 ≥ 6 characters, uuid), become `{param}`. GraphQL requests group by `operationName`, or by `doc_id`/`queryId` plus `fb_api_req_friendly_name` on Facebook.
-   - Per group: varying versus constant query and body fields; candidate parameters (values equal to text the agent typed in `builder_act` are tagged `input`); **volatile fields** (high-entropy values that change on every request even when the inputs are the same, which suggests a signature, nonce or CSRF token); the token sources found (cookies or meta tags whose value matches a volatile field); response mime, status and JSON shape (keys and types, arrays collapsed); and the response format (`json`, `json-xssi`, `protobuf-ish`, `html`).
+   - Per group: varying versus constant query and body fields; candidate parameters (values equal to text the agent typed in `builder_act` are tagged `input`); **volatile fields** (high-entropy values that change on every request even when the inputs are the same, which suggests a signature, nonce or CSRF token); the token sources found (a cookie or meta tag with the field's value, or a `regex` over the HTML of a page the probe loaded, built from the stable text before the value); **links** (the latest earlier response that carried the field's value, as a `select` path, such as a search result's id); response mime, status and JSON shape (keys and types, arrays collapsed); and the response format (`json`, `json-xssi`, `protobuf-ish`, `html`).
+   - **Draft request** per group (see `builder_endpoint` in §5). Its literals pass the same redaction checks as the rest of the catalogue; token values never appear, only their sources.
+   - **Other origins:** data requests (JSON, XHR or fetch) to origins outside the probe's are left out and listed by origin with a count, so the agent can probe again with that origin added.
    - **Correlation:** each group is linked to the `builder_act` action that preceded it, so the agent sees which UI action triggers which request.
    - **UI actions:** interactive elements from the snapshots, with their durable locators.
    - **WebMCP tools** with their schemas and `readOnly` flags.
@@ -292,7 +295,7 @@ The **skill** (`skill/SKILL.md`, also served as the MCP prompt `build-site` and 
 1. **Same input, twice:** status 2xx both times and the same response shape.
 2. **Different input:** substituting a new parameter value gives a 2xx with the same shape, and the content changes.
 3. **Fresh page:** after reloading `startUrl` (which refreshes page-bound tokens), the request still works with its declared `tokens`.
-4. **Volatile fields:** every volatile field is either dropped (the request still works without it, tested by omission) or bound to a declared `token` that resolves at call time.
+4. **Volatile fields:** every volatile field is either dropped (the request still works without it, tested by omission with `tryWithout`) or bound to a declared `token` that resolves at call time.
 5. **No challenge:** the response is not a challenge or captcha page and doesn't match `auth.challenge`.
 
 If any check fails, the request is rejected for that tool, the agent uses `ui`, and the verdict says which check failed.
@@ -309,7 +312,7 @@ Requests run **inside the page**, through `agent-browser eval`, using one fixed 
 })(<JSON literal of the rendered request>)
 ```
 
-The rendered request is embedded only as a `JSON.stringify` literal, so input data is never spliced into JS source. Running in the page gives the real browser's cookies, TLS fingerprint, origin and same-site behaviour, which bot defences look at. Making direct HTTP calls from Bun is deferred (§13).
+The rendered request is embedded only as a `JSON.stringify` literal, so input data is never spliced into JS source. For an `html` response the wrapper also parses the text with `DOMParser`, sets the document's base URL to the response URL, and calls the strategy's `extract.js` with `(doc, params)` before returning; the extract's result, or its error, comes back with the response. The document's own scripts never run. Running in the page gives the real browser's cookies, TLS fingerprint, origin and same-site behaviour, which bot defences look at. Making direct HTTP calls from Bun is deferred (§13).
 
 ### 7.4 Fallback and write safety
 

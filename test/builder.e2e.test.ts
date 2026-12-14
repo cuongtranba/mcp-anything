@@ -33,8 +33,11 @@ interface Summary {
     operationName?: string;
     inputs: string[];
     volatile: string[];
+    tokens: string[];
+    links: string[];
     triggeredBy: string[];
   }[];
+  otherOrigins: { origin: string; count: number }[];
 }
 let summary: Summary;
 
@@ -88,6 +91,14 @@ describe("probe and builder tools", () => {
     expect(gql.map((e) => e.operationName)).toEqual(["NoteById"]);
   });
 
+  // The page sends the id of the first search result to GraphQL. Without the link the id looked
+  // like an opaque value, and an agent could not tell it should be the tool's input.
+  test("an id the page took from an earlier response is linked to that response", () => {
+    const search = summary.endpoints.find((e) => e.urlTemplate.endsWith("/api/notes/search"));
+    const gql = summary.endpoints.find((e) => e.operationName === "NoteById");
+    expect(gql?.links).toEqual([`body:variables.id ← ${search?.id} data.items[0].id`]);
+  });
+
   test("a per-request signature is flagged volatile", () => {
     const signed = summary.endpoints.find((e) => e.urlTemplate.endsWith("/api/signed/search"));
     expect(signed?.volatile).toEqual(["query:sig"]);
@@ -97,7 +108,11 @@ describe("probe and builder tools", () => {
     for (const e of summary.endpoints)
       await tool("builder_endpoint", { captureId: summary.captureId, endpointId: e.id });
     const everything = seen.join("\n");
-    for (const secret of [...env.fixture.sessionIds(), ...env.fixture.csrfTokens()]) {
+    for (const secret of [
+      ...env.fixture.sessionIds(),
+      ...env.fixture.csrfTokens(),
+      ...env.fixture.pageTokens(),
+    ]) {
       expect(everything.includes(secret)).toBe(false);
     }
     const files = await readdir(join(env.paths.captures, summary.captureId));
@@ -143,6 +158,31 @@ describe("probe and builder tools", () => {
     expect(signed.checks[0]?.detail).toContain("HTTP 403");
   });
 
+  // The Reddit and Google Maps packages drove the UI for every read: a server-rendered results
+  // page could not be replayed as a request, so each search opened, waited and scrolled the page.
+  test("a server-rendered results page replays as a request, read by extract from the response", async () => {
+    const r = await tool<{
+      verdict: string;
+      sample: { base: string; items: { id: string; title: string }[] };
+    }>("builder_try_request", {
+      site: "fixture",
+      request: { method: "GET", url: `${env.fixture.origin}/search`, query: { q: "{{query}}" } },
+      response: { format: "html" },
+      extract: {
+        js: "return { base: doc.baseURI, items: [...doc.querySelectorAll('li.note')].map((li) => ({ id: li.dataset.id, title: li.querySelector('.title').textContent })) }",
+      },
+      input: { query: "bun" },
+      altInput: { query: "pasta" },
+    });
+    expect(r.verdict).toBe("replayable");
+    expect(r.sample.items).toEqual([
+      { id: "n1", title: "Bun is fast" },
+      { id: "n2", title: "Bun test runner" },
+    ]);
+    // Relative links resolve against the response's URL, not the page the session is on.
+    expect(r.sample.base).toContain("/search?q=bun");
+  });
+
   test("builder_write saves and trusts the manifest, and a change bumps the version with a diff", async () => {
     const m = await fixtureManifest(env.fixture.origin);
     const first = await tool<{ written: boolean; version: string; diff: string }>("builder_write", {
@@ -171,6 +211,57 @@ describe("probe and builder tools", () => {
     });
     expect(r.written).toBe(false);
     expect(r.issues.map((i) => i.code)).toContain("secret");
+  });
+
+  // Facebook keeps its request tokens only in inline script state, so the catalogue flagged them
+  // volatile and the agent gave up on the request. A regex token reads them from the page.
+  test("a token kept in an inline script becomes a regex token, and the draft request replays", async () => {
+    await tool("builder_probe_start", { site: "fixture", url: `${env.fixture.origin}/pinned` });
+    await tool("builder_act", {
+      site: "fixture",
+      action: "open",
+      url: `${env.fixture.origin}/pinned`,
+    });
+    const s = await tool<Summary>("builder_probe_stop", { site: "fixture" });
+    const pinned = s.endpoints.find((e) => e.urlTemplate.endsWith("/api/notes/pinned"));
+    expect(pinned?.volatile).toEqual([]);
+    expect(pinned?.tokens).toEqual(['header:x-page-token ← regex:pageToken":"([\\w-]+)']);
+
+    const { endpoint } = await tool<{
+      endpoint: { draft: { strategy: { request: unknown }; tokens: unknown; inputs: string[] } };
+    }>("builder_endpoint", { captureId: s.captureId, endpointId: pinned?.id });
+    expect(endpoint.draft.tokens).toEqual({
+      x_page_token: { from: "regex", pattern: 'pageToken":"([\\w-]+)', group: 1 },
+    });
+    expect(endpoint.draft.inputs).toEqual([]);
+
+    const r = await tool<{
+      verdict: string;
+      without: { field: string; needed: boolean }[];
+      minimalRequest: { query?: Record<string, unknown>; headers: Record<string, string> };
+    }>("builder_try_request", {
+      site: "fixture",
+      request: endpoint.draft.strategy.request,
+      tokens: endpoint.draft.tokens,
+      select: { items: { from: "data.items[]", fields: { title: "title" } } },
+      tryWithout: ["query:__a", "header:x-page-token"],
+    });
+    expect(r.verdict).toBe("replayable");
+    expect(r.without.map((w) => [w.field, w.needed])).toEqual([
+      ["query:__a", false],
+      ["header:x-page-token", true],
+    ]);
+    expect(r.minimalRequest.query).toBeUndefined();
+    expect(r.minimalRequest.headers).toEqual({ "x-page-token": "{{tokens.x_page_token}}" });
+    const everything = seen.join("\n");
+    for (const t of env.fixture.pageTokens()) expect(everything.includes(t)).toBe(false);
+  });
+
+  // An API on another host was dropped without a word, so the agent never saw it and drove the UI.
+  test("data requests to another origin are named, so the agent can add that origin", async () => {
+    await tool("builder_probe_start", { site: "fixture", url: `${env.fixture.origin}/elsewhere` });
+    const s = await tool<Summary>("builder_probe_stop", { site: "fixture" });
+    expect(s.otherOrigins).toEqual([{ origin: env.fixture.otherOrigin, count: 1 }]);
   });
 
   // Regression: agent-browser's HAR missed the first load of a tab opened by an action, so a site

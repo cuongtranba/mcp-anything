@@ -27,10 +27,16 @@ interface Note {
 
 const SIGN_SECRET = "fixture-signing-secret";
 
+/** A second per-session token that pages keep only in inline script state, as Facebook does. */
+const pageTokenOf = (csrf: string) =>
+  createHash("sha256").update(`page:${csrf}`).digest("hex").slice(0, 32);
+
 const page = (title: string, body: string, csrf?: string) =>
   new Response(
     `<!doctype html><html><head><meta charset="utf-8"><title>${title}</title>${
-      csrf ? `<meta name="csrf-token" content="${csrf}">` : ""
+      csrf
+        ? `<meta name="csrf-token" content="${csrf}"><script>window.__CFG = {"locale":"en","pageToken":"${pageTokenOf(csrf)}"};</script>`
+        : ""
     }</head><body>${body}</body></html>`,
     { headers: { "content-type": "text/html; charset=utf-8" } },
   );
@@ -46,6 +52,8 @@ const noteLi = (n: Note) =>
 
 export interface Fixture {
   origin: string;
+  /** A second origin serving a public JSON API, like a site's separate API host. */
+  otherOrigin: string;
   flags: FixtureFlags;
   /** Every write the server accepted, including ones it never answered. */
   writes: Note[];
@@ -54,6 +62,8 @@ export interface Fixture {
   sessionIds(): string[];
   /** Live CSRF tokens (the csrf-token meta values). */
   csrfTokens(): string[];
+  /** Live page tokens (only in inline script state). */
+  pageTokens(): string[];
   stop(): void;
 }
 
@@ -89,6 +99,14 @@ export function startFixture(): Fixture {
     writes.push(n);
     return n;
   };
+
+  const other = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    fetch: () =>
+      Response.json({ status: "ok" }, { headers: { "access-control-allow-origin": "*" } }),
+  });
+  const otherOrigin = `http://127.0.0.1:${other.port}`;
 
   const server = Bun.serve({
     port: 0,
@@ -185,6 +203,26 @@ export function startFixture(): Fixture {
             `<form action="/search" target="_blank"><input name="q" placeholder="Find in new tab"><button type="submit">Find</button></form>`,
             session.csrf,
           );
+        case "GET /pinned":
+          return page(
+            "Pinned",
+            `<ul class="pinned"></ul><script>
+              fetch("/api/notes/pinned?" + new URLSearchParams({ __a: "1" }), { headers: { "x-page-token": window.__CFG.pageToken } })
+                .then((r) => r.json())
+                .then((j) => { document.querySelector(".pinned").textContent = j.data.items.map((n) => n.title).join(", "); });
+            </script>`,
+            session.csrf,
+          );
+        case "GET /elsewhere":
+          return page(
+            "Status",
+            `<p class="s"></p><script>fetch(${JSON.stringify(`${otherOrigin}/v1/status`)}).then((r) => r.json()).then((j) => { document.querySelector(".s").textContent = j.status; });</script>`,
+            session.csrf,
+          );
+        case "GET /api/notes/pinned":
+          if (req.headers.get("x-page-token") !== pageTokenOf(session.csrf))
+            return Response.json({ error: "bad page token" }, { status: 403 });
+          return Response.json({ data: { items: [...notes.values()].slice(0, 2) } });
         case "GET /weather":
           return page(
             "Weather",
@@ -305,11 +343,16 @@ export function startFixture(): Fixture {
   });
   return {
     origin: `http://127.0.0.1:${server.port}`,
+    otherOrigin,
     flags,
     writes,
     notes,
     sessionIds: () => [...sessions.keys()],
     csrfTokens: () => [...sessions.values()].map((s) => s.csrf),
-    stop: () => server.stop(true),
+    pageTokens: () => [...sessions.values()].map((s) => pageTokenOf(s.csrf)),
+    stop: () => {
+      server.stop(true);
+      other.stop(true);
+    },
   };
 }

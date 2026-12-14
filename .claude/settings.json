@@ -7,6 +7,8 @@
       "Bash(bun run check)",
       "Bash(bun run smoke)",
       "Bash(bun run schema)",
+      "Bash(bun run bench)",
+      "Bash(bun run bench:ab:*)",
       "Bash(bun run format)",
       "Bash(bun run lint)",
       "Bash(bun run typecheck)",

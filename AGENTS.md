@@ -32,6 +32,9 @@ bun run check            # the gate: biome check + tsc --noEmit + bun test (need
 bun test test/<file>     # one test file
 bun run smoke            # pack the tarball, serve it with bunx, scaffold a site package from it
 bun run schema           # regenerate schema/manifest.schema.json after changing src/manifest/schema.ts
+bun run bench            # performance scenarios on the fixture site; fails when agent-browser command counts differ from bench/baseline.json
+bun run bench:update     # rewrite bench/baseline.json after an intended count change (say why in the commit)
+bun run bench:ab origin/main   # timing gate: HEAD against a base commit on this machine (CI runs it as the perf job)
 bun run format           # biome format --write
 bun src/cli.ts <cmd>     # run the CLI from the checkout (doctor, sites, serve, https://…)
 ```
@@ -66,6 +69,7 @@ Gate on the real exit code. Never pipe `bun run check` through `tail` or `head` 
 | `src/index.ts` | The public API. Tests and site packages import only from here. |
 | `skill/SKILL.md` | The builder skill shipped to users (and copied into every site package). |
 | `test/` | Tests; `test/fixture-site/` is a local Bun site used by the end-to-end tests. |
+| `bench/` | The performance gate: scenarios on the fixture site, the command baseline, A/B timing against a base commit ([0027](docs/decisions/0027-performance-is-gated.md)). |
 | `docs/` | [README](docs/README.md) (index), GETTING-STARTED (users), SPEC (design), flows, decisions (ADRs), glossary, contributing, writing style, PLAN (milestones). |
 
 ## Invariants: do not break
@@ -109,6 +113,6 @@ Follow `skill/SKILL.md`, especially "Lessons from real sites". Use the user's ow
 - **Capture decisions.** A choice that constrains later work (a public contract, a safety rule, a dependency, a process) gets a new ADR with sources, per [docs/decisions/README.md](docs/decisions/README.md#write-a-decision). Never edit an old ADR's body: add a new one and point the old status line at it. No evidence yet? Put it under Open questions or Proposals there.
 - **Docs move with the change**, in the same commit: `docs/SPEC.md` for behaviour or design, `docs/flows.md` when a flow's steps change, an ADR for a decision, `docs/glossary.md` for a new term, `CHANGELOG.md` for anything user-visible, `README.md` and `docs/GETTING-STARTED.md` for commands and flows, `skill/SKILL.md` and `template/AGENTS.md` for how agents build sites. The full table is in [docs/contributing.md](docs/contributing.md#update-docs-with-the-change).
 - **Keep ids.** Never rename `docs/SPEC.md`, `docs/PLAN.md`, `docs/GETTING-STARTED.md`, or renumber a § section, a D or ADR number, or a milestone: code, rules, PRs and other repos link to them.
-- **Validate** before calling it done: run the `verify-change` skill (`bun run check`, plus `smoke` and `schema` when they apply). For docs, check links, anchors and Mermaid as in [docs/contributing.md](docs/contributing.md#check-docs).
+- **Validate** before calling it done: run the `verify-change` skill (`bun run check`, plus `smoke`, `schema` and `bench` when they apply). For docs, check links, anchors and Mermaid as in [docs/contributing.md](docs/contributing.md#check-docs).
 - **Release:** bump `version` in `package.json`, add a `CHANGELOG.md` entry, push to `main`, wait for green CI, then (with the owner's OK) `git tag vX.Y.Z && git push origin vX.Y.Z`. `.github/workflows/release.yml` publishes through npm trusted publishing; there is no npm token.
 - Project skills for agents: `.claude/skills/verify-change` (run the gates and report), `.claude/skills/release`, `.claude/skills/mcp-anything` (the builder skill, to build a site from this checkout), `.claude/skills/agent-browser` (the browser CLI). Path-scoped rules are in `.claude/rules/`. Any agent can read these files directly.

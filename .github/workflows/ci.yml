@@ -23,3 +23,26 @@ jobs:
       - run: bun run smoke
       - name: Generated JSON schema is up to date
         run: bun run schema && git diff --exit-code schema
+
+  # The performance gate (ADR 0027): agent-browser commands per call must match bench/baseline.json,
+  # and no scenario may get slower than the base commit, measured on this same runner.
+  perf:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.2
+      - run: bun install --frozen-lockfile
+      - name: Install agent-browser
+        run: |
+          npm install -g agent-browser@0.37.0
+          agent-browser install --with-deps
+      - name: Point the user-level agent-browser config at a CDP port (mcp-anything must ignore it)
+        run: mkdir -p ~/.agent-browser && echo '{"cdp":"9"}' > ~/.agent-browser/config.json
+      - name: Performance against the base commit
+        run: bun run bench:ab "$BASE"
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}

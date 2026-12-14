@@ -1,0 +1,22 @@
+{
+  "scenarios": {
+    "read_cold": {
+      "commands": 3
+    },
+    "read_request": {
+      "commands": 2
+    },
+    "read_graphql": {
+      "commands": 2
+    },
+    "write_request": {
+      "commands": 2
+    },
+    "read_ui_fallback": {
+      "commands": 6
+    },
+    "serve_start": {
+      "commands": null
+    }
+  }
+}

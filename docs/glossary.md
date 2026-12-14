@@ -102,4 +102,7 @@ Ids used across the docs:
 
 - **the gate** — `bun run check`: Biome, `tsc --noEmit`, `bun test`. Read its exit code.
 - **smoke** — `bun run smoke`: pack the tarball, serve it through `bunx`, scaffold a site package from it.
+- **bench** — `bun run bench`: the performance scenarios on the fixture site ([0027](decisions/0027-performance-is-gated.md)).
+- **command baseline** — `bench/baseline.json`: the agent-browser commands one call of each bench scenario sends. Any difference fails.
+- **A/B timing** — `bun run bench:ab <ref>`: the bench for HEAD and a base commit, alternating on one machine; a scenario fails when it is over 1.25× and 5 ms slower.
 - **live site** — a real website. Never in tests or CI; only with the user's accounts, at human pace.

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Fix:** a UI `click` on a CSS target now scrolls the element into view first. agent-browser reported a click on an element cut off by the bottom of the viewport as done, yet it landed outside the page, so a button at the bottom of a tall dialog (Facebook's Post) never fired.
+
 ## 0.4.0 — 2026-12-14
 
 Log in from wherever you are.

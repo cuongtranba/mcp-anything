@@ -145,6 +145,15 @@ export function startFixture(): Fixture {
       }
 
       switch (`${req.method} ${path}`) {
+        case "GET /dialog":
+          // A scrolling dialog whose button straddles the bottom edge of the viewport, as
+          // Facebook's composer does in a short window.
+          return page(
+            "Dialog",
+            `<div style="position:fixed;inset:0;overflow:auto"><div style="height:calc(100vh - 16px)"></div>
+             <button id="far" style="height:36px" onclick="document.body.dataset.clicked='yes'">Post</button>
+             <div style="height:400px"></div></div>`,
+          );
         case "GET /":
           return page(
             "Fixture Notes",

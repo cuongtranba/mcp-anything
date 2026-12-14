@@ -207,7 +207,7 @@ A manifest is JSON. The zod schema in `src/manifest/schema.ts` is the single sou
 | `request` | The request passed the replay rules in §7. | An in-page `fetch` through `agent-browser eval`, using a fixed wrapper with `credentials: "include"` (§7.3) |
 | `ui` | Anything else: signed requests, tokens that can't be extracted, flows without a usable API. | A sequence of steps run through agent-browser |
 
-**UI steps:** `open`, `wait` (`target` | `text` | `url` | `load` | `ms`), `click`, `fill`, `type`, `press`, `select`, `scroll` (`direction`, `px`, `times`), `extract` (`js` | `text` | `attr`), and `assert` (`target` exists, `text` present or `url` matches; used as the success signal for writes).
+**UI steps:** `open`, `wait` (`target` | `text` | `url` | `load` | `ms`), `click` (a CSS target is scrolled into view first), `fill`, `type`, `press`, `select`, `scroll` (`direction`, `px`, `times`), `extract` (`js` | `text` | `attr`), and `assert` (`target` exists, `text` present or `url` matches; used as the success signal for writes).
 
 **Targets** are durable locators, never snapshot `@eN` refs (refs change on every snapshot): `{role, name, exact?}` (the name matches as a case-insensitive substring unless `exact` is set), `{label}`, `{placeholder}`, `{text}`, `{testid}` or `{css}`. They map to `agent-browser find …` or a CSS selector. `extract.js` and `tokens.eval.js` are function bodies that receive `params` and return JSON-serializable data.
 

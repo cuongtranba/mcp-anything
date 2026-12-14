@@ -76,6 +76,38 @@ describe("tool execution against the fixture site", () => {
     expect(env.fixture.writes.map((w) => w.title)).toContain("typed title");
   });
 
+  test("a UI click reaches a button cut off by the bottom of the viewport", async () => {
+    // Regression: agent-browser reported a CSS click on a button that straddled the viewport edge
+    // as done while the click landed outside the page, so Facebook's Post button never fired.
+    const m = structuredClone(env.manifest);
+    const origin = m.site.origins[0];
+    m.tools.push({
+      name: "press_far_button",
+      description: "Press the button at the bottom of the fixture dialog.",
+      effect: "read",
+      idempotent: true,
+      input: { type: "object", properties: {}, additionalProperties: false },
+      output: {
+        type: "object",
+        properties: { clicked: { type: "boolean" } },
+        required: ["clicked"],
+      },
+      strategies: [
+        {
+          kind: "ui",
+          steps: [
+            { open: `${origin}/dialog` },
+            { click: { css: "#far" } },
+            { extract: { js: "return { clicked: document.body.dataset.clicked === 'yes' };" } },
+          ],
+        },
+      ],
+      evals: [],
+    } as unknown as (typeof m.tools)[number]);
+    const r = await exec.call(m, "press_far_button", {});
+    expect(r.output).toEqual({ clicked: true });
+  });
+
   test("an HTTP 429 from the site stops the call instead of falling back to the UI", async () => {
     env.fixture.flags.throttleApi = true;
     try {

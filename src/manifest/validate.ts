@@ -1,7 +1,14 @@
 import Ajv from "ajv";
 import type { z } from "zod";
 import { looksSecret, SECRETISH_RUN } from "../util/entropy.ts";
-import { Manifest, type RequestSpec, type Strategy, type ToolSpec, type UiStep } from "./schema.ts";
+import {
+  type Locator,
+  Manifest,
+  type RequestSpec,
+  type Strategy,
+  type ToolSpec,
+  type UiStep,
+} from "./schema.ts";
 import { checkPath } from "./select.ts";
 import { collectPlaceholders, placeholders, splitOrigin } from "./template.ts";
 
@@ -17,9 +24,13 @@ export interface ValidateOptions {
   knownSecrets?: string[];
 }
 
+/**
+ * issues block a manifest; warnings do not. A warning marks a UI step that finds its element by
+ * text in the page's language, which breaks for an account that sees the site in another one.
+ */
 export type ValidateResult =
-  | { ok: true; manifest: Manifest; issues: [] }
-  | { ok: false; manifest?: undefined; issues: Issue[] };
+  | { ok: true; manifest: Manifest; issues: []; warnings: Issue[] }
+  | { ok: false; manifest?: undefined; issues: Issue[]; warnings: Issue[] };
 
 const SECRET_NAME = /cookie|authorization|token|csrf|xsrf|session|secret|passw|api[-_]?key|sig/i;
 /** Keys whose literal values are identifiers, not secrets (persisted-query hashes, doc ids). */
@@ -66,11 +77,15 @@ export function validateManifest(input: unknown, opts: ValidateOptions = {}): Va
         code: "schema",
         message: i.message,
       })),
+      warnings: [],
     };
   }
   const m = parsed.data;
   const issues: Issue[] = [];
   const add = (path: string, code: string, message: string) => issues.push({ path, code, message });
+  const warnings: Issue[] = [];
+  const warn = (path: string, code: string, message: string) =>
+    warnings.push({ path, code, message });
 
   const origins = new Set(m.site.origins.map((o) => new URL(o).origin));
   const openOrigins = new Set(origins);
@@ -140,7 +155,10 @@ export function validateManifest(input: unknown, opts: ValidateOptions = {}): Va
     const inputProps = schemaCheck(tool, tp, add);
     const inputAllowed = (n: string) => inputProps.has(n) || tokenOnly(n);
     tool.strategies.forEach((s, si) => {
-      checkStrategy(s, `${tp}.strategies[${si}]`, inputAllowed, checkRequest, openOrigins, add);
+      const sp = `${tp}.strategies[${si}]`;
+      checkStrategy(s, sp, inputAllowed, checkRequest, openOrigins, add);
+      if (s.kind === "ui")
+        for (const [i, step] of s.steps.entries()) languageCheck(step, `${sp}.steps[${i}]`, warn);
     });
     checkEvals(tool, tp, m.tools, add);
     if (tool.effect !== "read" && !tool.evalWrites) {
@@ -166,7 +184,9 @@ export function validateManifest(input: unknown, opts: ValidateOptions = {}): Va
     });
   }
 
-  return issues.length ? { ok: false, issues } : { ok: true, manifest: m, issues: [] };
+  return issues.length
+    ? { ok: false, issues, warnings }
+    : { ok: true, manifest: m, issues: [], warnings };
 }
 
 function schemaCheck(
@@ -228,6 +248,47 @@ function checkStrategy(
     }
     if ("extract" in step && "js" in step.extract) lintJs(step.extract.js, `${p}.extract.js`, add);
   });
+}
+
+/** Text outside {{placeholders}} with a letter in it: words the site shows in its UI language. */
+const hasWords = (s: string) => /\p{L}/u.test(s.replace(/\{\{[^}]*\}\}/g, ""));
+
+/** Warn about each locator or wait/assert text in a UI step that depends on the page's language. */
+function languageCheck(step: UiStep, p: string, warn: (p: string, c: string, m: string) => void) {
+  const say = (path: string, text: string) =>
+    warn(
+      path,
+      "language",
+      `"${text}" is text in the page's language, so the step breaks for an account or region that sees the site in another language; use the css locator builder_act returned for this element, or a testid`,
+    );
+  const locator = (l: Locator | undefined, path: string) => {
+    if (!l) return;
+    const text =
+      "role" in l
+        ? l.name
+        : "label" in l
+          ? l.label
+          : "placeholder" in l
+            ? l.placeholder
+            : "text" in l
+              ? l.text
+              : undefined;
+    if (text && hasWords(text)) say(path, text);
+  };
+  const [kind, body] = Object.entries(step)[0] as [string, Record<string, unknown>];
+  const at = `${p}.${kind}`;
+  if ("click" in step) locator(step.click, at);
+  else if ("fill" in step || "type" in step || "select" in step)
+    locator(body.target as Locator, `${at}.target`);
+  else if ("wait" in step || "assert" in step) {
+    const w = "wait" in step ? step.wait : step.assert;
+    locator(w.target, `${at}.target`);
+    if (w.text && hasWords(w.text)) say(`${at}.text`, w.text);
+  } else if ("extract" in step) {
+    const e = step.extract;
+    if ("text" in e) locator(e.text, `${at}.text`);
+    if ("attr" in e) locator(e.attr.target, `${at}.attr.target`);
+  }
 }
 
 function checkEvals(

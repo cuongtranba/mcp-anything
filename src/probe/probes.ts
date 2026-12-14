@@ -24,6 +24,8 @@ export interface ProbeState {
   dir: string;
   /** A headed probe records from the first builder_act, so a login typed before it is never captured. */
   recording: boolean;
+  /** Refs of the last snapshot, with their role and accessible name. */
+  refs: Record<string, { role?: string; name?: string }>;
 }
 
 export type ActTarget = Locator | { ref: string };
@@ -38,6 +40,13 @@ export interface ActInput {
   px?: number;
   ms?: number;
   text?: string;
+}
+
+/** A CSS selector that addresses an element without its text, so it survives another UI language. */
+export interface ActLocator {
+  css: string;
+  /** Built from the element's position under an ancestor: breaks when the layout changes. */
+  positional?: true;
 }
 
 const RAW_MAX_AGE_MS = 24 * 3_600_000;
@@ -123,6 +132,7 @@ export class Probes {
       captureId,
       dir,
       recording,
+      refs: {},
     };
     this.active.set(o.site, st);
     const opened = await this.navigate(st, { action: "open", url: o.url });
@@ -137,7 +147,10 @@ export class Probes {
     };
   }
 
-  async act(site: string, a: ActInput): Promise<{ url: string; snapshot: string }> {
+  async act(
+    site: string,
+    a: ActInput,
+  ): Promise<{ url: string; snapshot: string; locator?: ActLocator }> {
     const st = this.require(site);
     if (!st.recording) {
       await this.rt.browser.cmd(st.session, ["network", "har", "start"]);
@@ -146,7 +159,10 @@ export class Probes {
     return this.navigate(st, a);
   }
 
-  private async navigate(st: ProbeState, a: ActInput): Promise<{ url: string; snapshot: string }> {
+  private async navigate(
+    st: ProbeState,
+    a: ActInput,
+  ): Promise<{ url: string; snapshot: string; locator?: ActLocator }> {
     const b = this.rt.browser;
     const s = st.session;
     const t = a.target;
@@ -168,6 +184,12 @@ export class Probes {
       return ["find", kind, v, verb, ...values];
     };
     const typed = a.action === "fill" || a.action === "type" ? a.value : undefined;
+    // Names and text follow the account's language; hand back a selector that does not, taken
+    // before the action, which may navigate away from the element.
+    const locator =
+      t && ["click", "fill", "type"].includes(a.action)
+        ? await this.locatorFor(st, t).catch(() => undefined)
+        : undefined;
     const tabsBefore = a.action === "open" ? undefined : await this.tabs(s);
     st.actions.push({
       at: Date.now(),
@@ -220,12 +242,60 @@ export class Probes {
     }
     await b.cmd(s, ["wait", "--load", "networkidle"], { timeoutMs: 15_000 }).catch(() => undefined);
     if (tabsBefore && st.recording) await this.recordNewTab(st, tabsBefore);
-    const snap = await b.cmd<{ snapshot?: string }>(s, ["snapshot", "-i", "-c"]);
+    const snap = await b.cmd<{ snapshot?: string; refs?: ProbeState["refs"] }>(s, [
+      "snapshot",
+      "-i",
+      "-c",
+    ]);
+    st.refs = snap.refs ?? {};
     const text = snap.snapshot ?? "";
     return {
       url: await b.url(s),
       snapshot: text.length > SNAPSHOT_MAX ? `${text.slice(0, SNAPSHOT_MAX)}\n… (truncated)` : text,
+      ...(locator ? { locator } : {}),
     };
+  }
+
+  /**
+   * The language-neutral CSS locator of an action's element. A role, label, placeholder or text
+   * target is matched to one ref of the last snapshot by its accessible name; the ref's box then
+   * finds the element in the page, where LOCATOR_JS builds a unique selector from its attributes.
+   */
+  private async locatorFor(st: ProbeState, t: ActTarget): Promise<ActLocator | undefined> {
+    if ("css" in t || "testid" in t) return undefined;
+    let ref: string | undefined;
+    if ("ref" in t) ref = t.ref;
+    else {
+      const role = "role" in t ? t.role.toLowerCase() : undefined;
+      const raw = "role" in t ? (t.name ?? "") : (Object.values(t)[0] as string);
+      const want = raw.toLowerCase();
+      const exact = "exact" in t && t.exact === true;
+      const hits = Object.entries(st.refs).filter(([, r]) => {
+        if (role && r.role?.toLowerCase() !== role) return false;
+        const name = (r.name ?? "").toLowerCase();
+        return exact ? name === want : name.includes(want);
+      });
+      if (hits.length !== 1) return undefined;
+      ref = hits[0]?.[0];
+    }
+    if (!ref) return undefined;
+    const at = ref.startsWith("@") ? ref : `@${ref}`;
+    const b = this.rt.browser;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const box = await b.cmd<{ x: number; y: number; width: number; height: number }>(st.session, [
+        "get",
+        "box",
+        at,
+      ]);
+      const r = await b.evaluate<{ css?: string; positional?: boolean; offscreen?: boolean }>(
+        st.session,
+        `(${LOCATOR_JS})(${JSON.stringify({ x: box.x, y: box.y, width: box.width, height: box.height })})`,
+      );
+      if (r?.css) return { css: r.css, ...(r.positional ? { positional: true as const } : {}) };
+      if (!r?.offscreen) return undefined;
+      await b.cmd(st.session, ["scrollintoview", at]);
+    }
+    return undefined;
   }
 
   private async tabs(session: string): Promise<{ tabId: string; active: boolean; url: string }[]> {
@@ -363,3 +433,61 @@ export class Probes {
     }
   }
 }
+
+/**
+ * Page script: the element whose box this is, and the shortest unique CSS selector for it built
+ * only from attributes that do not change with the UI language (test ids, id, name, type, role,
+ * form action, classes without digits), never from aria-label, title, placeholder, alt or text.
+ * Values with ':' or three digits are left out: generated ids and hashed classes change per build
+ * and may carry account ids. Falls back to a positional path under the nearest stable ancestor.
+ */
+const LOCATOR_JS = `(box) => {
+  const cx = box.x + box.width / 2, cy = box.y + box.height / 2;
+  if (cx < 0 || cy < 0 || cx >= innerWidth || cy >= innerHeight) return { offscreen: true };
+  const off = (e) => {
+    const r = e.getBoundingClientRect();
+    return Math.abs(r.x - box.x) + Math.abs(r.y - box.y) + Math.abs(r.width - box.width) + Math.abs(r.height - box.height);
+  };
+  const hits = document.elementsFromPoint(cx, cy).filter((e) => off(e) <= 4);
+  const el = hits.find((e) => e.matches("a,button,input,select,textarea,summary,label,[role],[tabindex],[contenteditable]")) ?? hits[0];
+  if (!el) return {};
+  const ATTRS = ["data-testid", "data-test", "data-test-id", "data-qa", "data-cy", "id", "name", "type", "role", "for", "autocomplete", "inputmode", "enterkeyhint", "action", "method"];
+  const LANDMARKS = ["header", "nav", "main", "footer", "aside", "form", "dialog", "search"];
+  const stable = (v) => !!v && v.length <= 40 && !/[\\s:]/.test(v) && (v.match(/\\d/g) ?? []).length < 3;
+  const q = (v) => "'" + v.replace(/['\\\\]/g, "\\\\$&") + "'";
+  const parts = (e) => {
+    const out = [];
+    for (const a of ATTRS) {
+      const v = e.getAttribute(a);
+      if (v !== null && stable(v)) out.push(a === "id" ? "#" + CSS.escape(v) : "[" + a + "=" + q(v) + "]");
+    }
+    for (const c of e.classList) if (stable(c) && !/\\d/.test(c)) out.push("." + CSS.escape(c));
+    return out.slice(0, 8).map((p) => e.localName + p);
+  };
+  const unique = (sel) => {
+    try {
+      const m = document.querySelectorAll(sel);
+      return m.length === 1 && m[0] === el;
+    } catch {
+      return false;
+    }
+  };
+  const one = parts(el);
+  const mine = one.slice();
+  for (let i = 0; i < one.length; i++) for (let j = i + 1; j < one.length; j++) mine.push(one[i] + one[j].slice(el.localName.length));
+  for (const s of mine) if (unique(s)) return { css: s };
+  const anchors = (a) => parts(a).concat(LANDMARKS.includes(a.localName) ? [a.localName] : []);
+  for (let a = el.parentElement, d = 0; a && a !== document.body && d < 6; a = a.parentElement, d++)
+    for (const x of anchors(a)) for (const s of mine.concat(el.localName)) if (unique(x + " " + s)) return { css: x + " " + s };
+  const path = [];
+  for (let e = el, d = 0; e.parentElement && d < 8; e = e.parentElement, d++) {
+    const same = [...e.parentElement.children].filter((c) => c.localName === e.localName);
+    path.unshift(same.length > 1 ? e.localName + ":nth-of-type(" + (same.indexOf(e) + 1) + ")" : e.localName);
+    const a = e.parentElement;
+    for (const x of a === document.body ? ["body"] : anchors(a)) {
+      const s = x + " > " + path.join(" > ");
+      if (unique(s)) return { css: s, positional: true };
+    }
+  }
+  return {};
+}`;

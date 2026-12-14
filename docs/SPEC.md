@@ -209,7 +209,7 @@ A manifest is JSON. The zod schema in `src/manifest/schema.ts` is the single sou
 
 **UI steps:** `open`, `wait` (`target` | `text` | `url` | `load` | `ms`), `click` (a CSS target is scrolled into view first), `fill`, `type`, `press`, `select`, `scroll` (`direction`, `px`, `times`), `extract` (`js` | `text` | `attr`), and `assert` (`target` exists, `text` present or `url` matches; used as the success signal for writes).
 
-**Targets** are durable locators, never snapshot `@eN` refs (refs change on every snapshot): `{role, name, exact?}` (the name matches as a case-insensitive substring unless `exact` is set), `{label}`, `{placeholder}`, `{text}`, `{testid}` or `{css}`. They map to `agent-browser find …` or a CSS selector. `extract.js` and `tokens.eval.js` are function bodies that receive `params` and return JSON-serializable data. A request strategy's `extract.js` also receives `doc`, the response parsed with `DOMParser` (its scripts never run; relative links resolve against the response URL).
+**Targets** are durable locators, never snapshot `@eN` refs (refs change on every snapshot): `{role, name, exact?}` (the name matches as a case-insensitive substring unless `exact` is set), `{label}`, `{placeholder}`, `{text}`, `{testid}` or `{css}`. They map to `agent-browser find …` or a CSS selector. Names, labels, placeholders and text follow the account's language, so a step should use `css` or `testid`; validation returns a `language` **warning** (it does not block the manifest) for a locator, or a `wait`/`assert` text, with words outside `{{placeholders}}` ([0028](decisions/0028-ui-steps-find-elements-without-the-pages-language.md)). `extract.js` and `tokens.eval.js` are function bodies that receive `params` and return JSON-serializable data. A request strategy's `extract.js` also receives `doc`, the response parsed with `DOMParser` (its scripts never run; relative links resolve against the response URL).
 
 ### Annotations
 
@@ -256,12 +256,12 @@ A call that hits a login wall gives a login link and, when it can run again safe
 | Tool | Purpose |
 |------|---------|
 | `builder_probe_start {site, url, headed?}` | Opens (or reuses) the site session, starts a HAR and clears the request log. It returns an interactive snapshot, any WebMCP tools, and the login state. |
-| `builder_act {site, action, ...}` | Drives the probe session with allowlisted actions: `open`, `click`, `fill`, `type`, `press`, `scroll`, `wait`, `snapshot`, `back`. Returns a fresh snapshot. The agent runs each flow at least twice with different inputs. |
+| `builder_act {site, action, ...}` | Drives the probe session with allowlisted actions: `open`, `click`, `fill`, `type`, `press`, `scroll`, `wait`, `snapshot`, `back`. Returns a fresh snapshot and, for `click`, `fill` and `type`, a `locator`: a unique CSS selector for the element built only from attributes that do not change with the UI language (`positional: true` when it is a path under a stable ancestor). The agent runs each flow at least twice with different inputs. |
 | `builder_probe_stop {site}` | Stops the HAR and builds the **endpoint catalogue** (§6). Returns it redacted. The raw HAR stays local. |
 | `builder_endpoint {captureId, endpointId}` | Full redacted detail of one endpoint: the request template guess, parameters that vary, their token sources and links, the response JSON shape, a truncated sample, and a **draft request**: a request strategy with inputs and tokens as placeholders, safe constants kept literal, and volatile, secret or personal values left out, each with a note. |
 | `builder_try_request {site, request, input, tokens?, response?, extract?, select?, tryWithout?}` | Runs a candidate `request` strategy in the live session and returns status, a redacted response shape and the replay verdict (§7). For reads, `tryWithout` sends the request once more per listed field without it, says which fields are needed, and returns `minimalRequest`. |
 | `builder_try_ui {site, steps, params}` | Runs candidate `ui` steps and returns the extracted output or the step that failed, with a snapshot. |
-| `builder_validate {manifest}` | Runs schema and lint checks without writing. |
+| `builder_validate {manifest}` | Runs schema and lint checks without writing. Returns blocking `issues` and non-blocking `warnings` (language-bound locators). |
 | `builder_write {manifest}` | Validates, shows a diff against the current manifest, bumps the version, writes the file, and records trust (the user saw the diff through their agent). |
 | `builder_eval {site, tools?, writes?}` | Same as `mcpa_eval`, with detailed failure output for repair. |
 

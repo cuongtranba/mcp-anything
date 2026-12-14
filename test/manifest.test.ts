@@ -24,6 +24,20 @@ describe("validateManifest", () => {
       expect(r.manifest.tools[0]?.strategies[0]).toMatchObject({ response: { format: "json" } });
   });
 
+  // Labels and role names follow the account's language: a manifest built on an English account
+  // finds no "Save" button for a user who sees the site in Vietnamese ("Lưu").
+  test("warns about, without rejecting, UI steps that find an element by text in the page's language", async () => {
+    const m: Any = clone(await fixtureManifest());
+    m.tools[2].strategies[1].steps.splice(4, 0, { wait: { text: "{{title}}" } });
+    const r = validateManifest(m);
+    expect(r.ok).toBe(true);
+    expect(r.warnings.map((w) => `${w.code} ${w.path}`)).toEqual([
+      "language tools[2].strategies[1].steps[1].fill.target",
+      "language tools[2].strategies[1].steps[2].fill.target",
+      "language tools[2].strategies[1].steps[3].click",
+    ]);
+  });
+
   test("rejects a request to an origin outside site.origins", async () => {
     const issues = await issuesAfter((m) => {
       m.tools[0].strategies[0].request.url = "https://evil.example/api/notes/search";

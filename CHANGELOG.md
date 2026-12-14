@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **UI steps that work in every language:** `builder_act` now returns `locator` for `click`, `fill` and `type`: a unique CSS selector for the element built from attributes such as `name`, `type`, `id` or a test id, never from its text, label or placeholder, which follow the account's language ("Tìm kiếm" instead of "Search"). `builder_validate` and `builder_write` return `warnings` for UI steps that still find an element by visible words; they do not block the write.
+
 ## 0.5.0 — 2026-12-14
 
 Read server-rendered pages, and reach sites behind bot walls.

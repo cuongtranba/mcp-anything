@@ -9,7 +9,7 @@ import { fail, objectSchema, ok, requireString, type ToolDef } from "./tooldef.t
 
 const LOCATOR = {
   description:
-    'Element to act on: {"ref":"@e3"} from the last snapshot, or a durable locator such as {"role":"button","name":"Search"} (add "exact":true when another element\'s name contains this one), {"label":"Email"}, {"placeholder":"Search"}, {"text":"Next"}, {"testid":"x"} or {"css":"form input"}.',
+    'Element to act on: {"ref":"@e3"} from the last snapshot, or a durable locator such as {"css":"form input[name=\'q\']"}, {"testid":"x"}, {"role":"button","name":"Search"} (add "exact":true when another element\'s name contains this one), {"label":"Email"}, {"placeholder":"Search"} or {"text":"Next"}. Names, labels, placeholders and text follow the account\'s language: use them to explore, and put the css locator builder_act returns in UI steps.',
   type: "object",
 };
 
@@ -169,7 +169,7 @@ export function builderTools(d: BuilderDeps): ToolDef[] {
     },
     {
       name: "builder_act",
-      description: `Drive the probe browser like a user: open, click, fill, type, press, scroll, wait, back or snapshot. Run every flow at least twice with different inputs so parameters can be told apart. Returns the new URL and an interactive snapshot. ${UNTRUSTED}`,
+      description: `Drive the probe browser like a user: open, click, fill, type, press, scroll, wait, back or snapshot. Run every flow at least twice with different inputs so parameters can be told apart. Returns the new URL, an interactive snapshot and, for click, fill and type, locator: a CSS selector for the element built from attributes that do not change with the UI language (positional: true when it depends on the page layout). Use that locator in UI steps instead of a role name, label, placeholder or text. ${UNTRUSTED}`,
       inputSchema: objectSchema(
         {
           site: { type: "string" },
@@ -424,7 +424,7 @@ export function builderTools(d: BuilderDeps): ToolDef[] {
     {
       name: "builder_validate",
       description:
-        "Validate a manifest without writing it: schema, origins, placeholders, eval inputs, write-eval coverage, the no-secrets lint (also against the live session's cookie values) and the page-script tripwire.",
+        "Validate a manifest without writing it: schema, origins, placeholders, eval inputs, write-eval coverage, the no-secrets lint (also against the live session's cookie values) and the page-script tripwire. warnings do not block a write: each names a UI step that finds its element by text in the page's language (a role name, label, placeholder or text); replace it with the css locator builder_act returned.",
       inputSchema: objectSchema({ manifest: { type: "object" } }, ["manifest"]),
       annotations: { readOnlyHint: true, openWorldHint: false },
       async run(args) {
@@ -432,7 +432,7 @@ export function builderTools(d: BuilderDeps): ToolDef[] {
         const r = validateManifest(m, {
           knownSecrets: await liveSecrets(d, String(m?.site?.id ?? "")),
         });
-        return ok({ ok: r.ok, issues: r.issues });
+        return ok({ ok: r.ok, issues: r.issues, warnings: r.warnings });
       },
     },
     {
@@ -453,7 +453,7 @@ export function builderTools(d: BuilderDeps): ToolDef[] {
           };
           const id = String(raw?.site?.id ?? "");
           const r = validateManifest(raw, { knownSecrets: await liveSecrets(d, id) });
-          if (!r.ok) return ok({ written: false, issues: r.issues });
+          if (!r.ok) return ok({ written: false, issues: r.issues, warnings: r.warnings });
           const existing = rt.store.get(id);
           let diff = "(new manifest)";
           if (existing) {
@@ -471,7 +471,13 @@ export function builderTools(d: BuilderDeps): ToolDef[] {
           }
           const path = await rt.store.write(raw, id);
           await d.onManifestsChanged();
-          return ok({ written: true, path, version: raw.site?.version, diff });
+          return ok({
+            written: true,
+            path,
+            version: raw.site?.version,
+            diff,
+            warnings: r.warnings,
+          });
         } catch (e) {
           return fail(e);
         }

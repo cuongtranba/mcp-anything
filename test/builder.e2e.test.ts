@@ -40,6 +40,8 @@ interface Summary {
   otherOrigins: { origin: string; count: number }[];
 }
 let summary: Summary;
+/** The locators builder_act returned for the search box and its button. */
+const located: ({ css: string } | undefined)[] = [];
 
 beforeAll(async () => {
   env = await makeE2E();
@@ -60,17 +62,18 @@ describe("probe and builder tools", () => {
     expect(start.loggedInState).toBe(true);
     expect(start.snapshot).toContain("Search notes");
     for (const q of ["bun", "pasta"]) {
-      await tool("builder_act", {
+      const filled = await tool<{ locator?: { css: string } }>("builder_act", {
         site: "fixture",
         action: "fill",
         target: { placeholder: "Search notes" },
         value: q,
       });
-      await tool("builder_act", {
+      const clicked = await tool<{ locator?: { css: string } }>("builder_act", {
         site: "fixture",
         action: "click",
         target: { role: "button", name: "Search" },
       });
+      located.splice(0, 2, filled.locator, clicked.locator);
     }
     for (const q of ["bun", "pasta"])
       await tool("builder_act", {
@@ -84,6 +87,32 @@ describe("probe and builder tools", () => {
     expect(search?.method).toBe("GET");
     expect(search?.inputs).toEqual(["query:q"]);
     expect(search?.triggeredBy[0]).toStartWith('click button "Search"');
+  });
+
+  // Role names and placeholders follow the account's language (VnExpress's search button is
+  // "Tìm kiếm"), so UI steps built from them broke for anyone who sees the site in another one.
+  test("builder_act returns a CSS locator without the element's text that drives the same element", async () => {
+    const [input, button] = located;
+    for (const l of [input, button]) {
+      expect(l?.css).toBeString();
+      expect(l?.css).not.toMatch(/search/i);
+    }
+    const r = await tool<{ output: { items: string[] } }>("builder_try_ui", {
+      site: "fixture",
+      steps: [
+        { open: `${env.fixture.origin}/` },
+        { fill: { target: { css: input?.css }, value: "pasta" } },
+        { click: { css: button?.css } },
+        { wait: { target: { css: "ul.live li" } } },
+        {
+          extract: {
+            as: "items",
+            js: "return [...document.querySelectorAll('ul.live li')].map((li) => li.textContent)",
+          },
+        },
+      ],
+    });
+    expect(r.output.items.length).toBeGreaterThan(0);
   });
 
   test("GraphQL calls are grouped by operation name", () => {

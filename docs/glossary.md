@@ -28,7 +28,7 @@ Ids used across the docs:
 - **strategy** — one way to run a tool: `request` or `ui`. A tool lists them in order; later ones are fallbacks.
 - **request strategy** — replays the site's own request inside the page, through one fixed `fetch` wrapper (SPEC §7.3). An `html` response is read by the strategy's `extract.js` in the same call ([0026](decisions/0026-request-strategies-read-html-and-the-probe-drafts-requests.md)).
 - **ui strategy** — a list of **UI steps** (`open`, `wait`, `click`, `fill`, `type`, `extract`, …) run through agent-browser.
-- **durable locator** — a step target that survives a re-render: `role`+`name`, `label`, `placeholder`, `text`, `testid`, `css`. Never a snapshot ref like `@e3`.
+- **durable locator** — a step target that survives a re-render: `role`+`name`, `label`, `placeholder`, `text`, `testid`, `css`. Never a snapshot ref like `@e3`. Only `css` and `testid` also survive another UI language; `builder_act` returns a `css` one as `locator` ([0028](decisions/0028-ui-steps-find-elements-without-the-pages-language.md)).
 - **submits** — `"submits": true` on the UI step that sends a write. No fallback after it.
 - **placeholder** — `{{name}}` in a manifest: an input field, `{{tokens.x}}`, or in evals `{{run.id}}`, `{{account.x}}`, `{{result.x}}`, `{{input.x}}`. A value never leaves its slot.
 - **token** — a value read from the live session at call time (cookie, meta tag, request, regex, page eval), never stored in the manifest.

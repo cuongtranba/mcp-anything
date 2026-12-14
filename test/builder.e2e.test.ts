@@ -189,10 +189,11 @@ describe("probe and builder tools", () => {
         target: { placeholder: "Find in new tab" },
         value: q,
       });
+      // Submitted with Enter, as on VnExpress; the label once read "press  Enter".
       const r = await tool<{ url: string }>("builder_act", {
         site: "fixture",
-        action: "click",
-        target: { role: "button", name: "Find" },
+        action: "press",
+        key: "Enter",
       });
       expect(r.url).toBe(`${env.fixture.origin}/search?q=${q}`);
     }
@@ -200,6 +201,15 @@ describe("probe and builder tools", () => {
     const results = s.endpoints.find((e) => e.urlTemplate.endsWith("/search"));
     expect(results?.kind).toBe("html");
     expect(results?.inputs).toEqual(["query:q"]);
-    expect(results?.triggeredBy[0]).toStartWith('click button "Find"');
+    expect(results?.triggeredBy[0]).toBe("press Enter");
+  });
+
+  // Regression: a JSON API served as application/javascript (VnExpress's /microservice/weather)
+  // was dropped as a static script, so it never reached the catalogue.
+  test("a JSON API labelled as JavaScript is catalogued as a JSON endpoint", async () => {
+    await tool("builder_probe_start", { site: "fixture", url: `${env.fixture.origin}/weather` });
+    const s = await tool<Summary>("builder_probe_stop", { site: "fixture" });
+    const weather = s.endpoints.find((e) => e.urlTemplate.endsWith("/api/weather"));
+    expect(weather?.kind).toBe("json");
   });
 });

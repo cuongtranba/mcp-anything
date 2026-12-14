@@ -168,8 +168,7 @@ export class Probes {
     const tabsBefore = a.action === "open" ? undefined : await this.tabs(s);
     st.actions.push({
       at: Date.now(),
-      label:
-        `${a.action} ${a.action === "open" ? a.url : describe(t)}${a.key ? ` ${a.key}` : ""}`.trim(),
+      label: [a.action, a.action === "open" ? a.url : describe(t), a.key].filter(Boolean).join(" "),
       ...(typed ? { typed } : {}),
     });
     switch (a.action) {

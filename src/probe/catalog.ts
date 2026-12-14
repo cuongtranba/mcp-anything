@@ -152,7 +152,9 @@ function parseEntry(e: HarEntry): Parsed | undefined {
       ? "json"
       : rmime.includes("html")
         ? "html"
-        : "text";
+        : isJson(rtext)
+          ? "json"
+          : "text";
   return {
     e,
     url,
@@ -170,23 +172,30 @@ function parseEntry(e: HarEntry): Parsed | undefined {
   };
 }
 
+/** Some sites serve their JSON APIs as application/javascript or text/plain (VnExpress). */
+function isJson(text: string): boolean {
+  if (!/^\s*[[{]/.test(text)) return false;
+  try {
+    JSON.parse(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function keep(p: Parsed, origins: Set<string>): boolean {
   if (!origins.has(p.url.origin)) return false;
   if (TELEMETRY.test(p.url.pathname)) return false;
   const rmime = p.e.response.content.mimeType ?? "";
+  const data = p.responseFormat.startsWith("json");
   if (
-    STATIC.test(rmime) ||
-    /\.(?:png|jpe?g|gif|svg|webp|ico|css|js|woff2?|ttf|map)$/i.test(p.url.pathname)
+    !data &&
+    (STATIC.test(rmime) ||
+      /\.(?:png|jpe?g|gif|svg|webp|ico|css|js|woff2?|ttf|map)$/i.test(p.url.pathname))
   )
     return false;
   const rt = (p.e._resourceType ?? "").toLowerCase();
-  return (
-    rt === "xhr" ||
-    rt === "fetch" ||
-    rt === "document" ||
-    rmime.includes("json") ||
-    p.bodyFormat !== undefined
-  );
+  return rt === "xhr" || rt === "fetch" || rt === "document" || data || p.bodyFormat !== undefined;
 }
 
 /** Group captured requests into endpoints, find parameters, inputs, volatile fields and token sources. */

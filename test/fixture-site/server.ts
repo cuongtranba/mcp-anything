@@ -185,6 +185,20 @@ export function startFixture(): Fixture {
             `<form action="/search" target="_blank"><input name="q" placeholder="Find in new tab"><button type="submit">Find</button></form>`,
             session.csrf,
           );
+        case "GET /weather":
+          return page(
+            "Weather",
+            `<p class="w"></p><script>fetch("/api/weather?city=hanoi").then((r) => r.json()).then((j) => { document.querySelector(".w").textContent = j.temperature; });</script>`,
+            session.csrf,
+          );
+        case "GET /api/weather":
+          // Like VnExpress's /microservice/weather: a JSON API labelled as JavaScript.
+          return new Response(
+            JSON.stringify({ city: url.searchParams.get("city"), temperature: "33°" }),
+            {
+              headers: { "content-type": "application/javascript; charset=utf-8" },
+            },
+          );
         case "GET /search":
           return page(
             "Search",

@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import type { Client } from "@modelcontextprotocol/client";
-import { type E2E, makeE2E } from "./e2e-env.ts";
+import { type E2E, makeE2E, waitFor } from "./e2e-env.ts";
 import { fixtureManifest } from "./helpers.ts";
 import { connect } from "./mcp-client.ts";
 
@@ -331,5 +331,52 @@ describe("probe and builder tools", () => {
     const s = await tool<Summary>("builder_probe_stop", { site: "fixture" });
     const weather = s.endpoints.find((e) => e.urlTemplate.endsWith("/api/weather"));
     expect(weather?.kind).toBe("json");
+  });
+});
+
+describe("snapshot refs after the page changed", () => {
+  const refOf = (snapshot: string, name: string) => {
+    const ref = new RegExp(`button "${name}" \\[ref=(e\\d+)\\]`).exec(snapshot)?.[1];
+    if (!ref) throw new Error(`no button "${name}" in the snapshot:\n${snapshot}`);
+    return `@${ref}`;
+  };
+  /** Open /products in a probe and return the ref of "Buy 1" from before the page re-renders. */
+  const probeThenChange = async (mode: string) => {
+    env.fixture.events.length = 0;
+    const start = await tool<{ snapshot: string }>("builder_probe_start", {
+      site: "fixture",
+      url: `${env.fixture.origin}/products?mode=${mode}&at=2500`,
+    });
+    expect(env.fixture.events).toEqual([]);
+    const ref = refOf(start.snapshot, "Buy 1");
+    await waitFor(async () => env.fixture.events.includes(`changed:${mode}`));
+    return ref;
+  };
+  const clicks = () => env.fixture.events.filter((e) => e.startsWith("click:"));
+
+  // Regression: a virtualized list reuses its nodes for other items. agent-browser kept the ref
+  // on the node, so the click landed on whatever item the node showed by then ("Buy 0").
+  test("a ref whose node the page reused for another item clicks the item the snapshot named", async () => {
+    const ref = await probeThenChange("rotate");
+    await tool("builder_act", { site: "fixture", action: "click", target: { ref } });
+    await waitFor(async () => clicks().length > 0);
+    expect(clicks()).toEqual(["click:p1"]);
+    await tool("builder_probe_stop", { site: "fixture" });
+  });
+
+  test("a ref whose item left the page fails without clicking another item", async () => {
+    const ref = await probeThenChange("shift");
+    await expect(
+      tool("builder_act", { site: "fixture", action: "click", target: { ref } }),
+    ).rejects.toThrow(/Buy 1/);
+    // A click we know happened, so the list below would hold the wrong one too.
+    await tool("builder_act", {
+      site: "fixture",
+      action: "click",
+      target: { css: "button[data-sku='p4']" },
+    });
+    await waitFor(async () => clicks().length > 0);
+    expect(clicks()).toEqual(["click:p4"]);
+    await tool("builder_probe_stop", { site: "fixture" });
   });
 });

@@ -46,7 +46,8 @@
     "smoke": "bun run scripts/smoke-pack.ts",
     "bench": "bun bench/run.ts",
     "bench:update": "bun bench/run.ts --update",
-    "bench:ab": "bun bench/ab.ts"
+    "bench:ab": "bun bench/ab.ts",
+    "bench:locators": "bun bench/locators.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/server": "^2.5.0",

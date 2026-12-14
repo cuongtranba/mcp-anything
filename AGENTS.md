@@ -35,6 +35,7 @@ bun run schema           # regenerate schema/manifest.schema.json after changing
 bun run bench            # performance scenarios on the fixture site; fails when agent-browser command counts differ from bench/baseline.json
 bun run bench:update     # rewrite bench/baseline.json after an intended count change (say why in the commit)
 bun run bench:ab origin/main   # timing gate: HEAD against a base commit on this machine (CI runs it as the perf job)
+bun run bench:locators   # report only: locator kinds, locale replay and snapshot refs after re-renders (--src DIR for another engine)
 bun run format           # biome format --write
 bun src/cli.ts <cmd>     # run the CLI from the checkout (doctor, sites, serve, https://…)
 ```

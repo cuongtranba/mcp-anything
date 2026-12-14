@@ -165,7 +165,16 @@ export class Probes {
   ): Promise<{ url: string; snapshot: string; locator?: ActLocator }> {
     const b = this.rt.browser;
     const s = st.session;
-    const t = a.target;
+    // Names and text follow the account's language; hand back a selector that does not, taken
+    // before the action, which may navigate away from the element. A ref is also checked against
+    // the name it had in the snapshot, since a list that reuses its nodes keeps the ref on a node
+    // that shows another item by now.
+    const seen =
+      a.target && ["click", "fill", "type"].includes(a.action)
+        ? await this.inspect(st, a.target)
+        : {};
+    const t = seen.target ?? a.target;
+    const locator = seen.locator;
     const targetArgs = (verb: string, ...values: string[]): string[] => {
       if (!t) throw new McpaError("INPUT_INVALID", `${a.action} needs a target`);
       if ("ref" in t) return [verb, t.ref, ...values];
@@ -184,12 +193,6 @@ export class Probes {
       return ["find", kind, v, verb, ...values];
     };
     const typed = a.action === "fill" || a.action === "type" ? a.value : undefined;
-    // Names and text follow the account's language; hand back a selector that does not, taken
-    // before the action, which may navigate away from the element.
-    const locator =
-      t && ["click", "fill", "type"].includes(a.action)
-        ? await this.locatorFor(st, t).catch(() => undefined)
-        : undefined;
     const tabsBefore = a.action === "open" ? undefined : await this.tabs(s);
     st.actions.push({
       at: Date.now(),
@@ -257,14 +260,21 @@ export class Probes {
   }
 
   /**
-   * The language-neutral CSS locator of an action's element. A role, label, placeholder or text
+   * Look at an action's element before acting: its language-neutral CSS locator, and for a ref,
+   * whether it still shows the name the last snapshot gave it. A role, label, placeholder or text
    * target is matched to one ref of the last snapshot by its accessible name; the ref's box then
-   * finds the element in the page, where LOCATOR_JS builds a unique selector from its attributes.
+   * finds the element in the page, where LOCATOR_JS reads it. A ref whose node now shows another
+   * name is re-resolved by that name when exactly one element on the page has it (target), and
+   * refused otherwise, so the action never lands on another item. Lookup failures leave the
+   * action as it was: agent-browser still resolves the target and checks it can act on it.
    */
-  private async locatorFor(st: ProbeState, t: ActTarget): Promise<ActLocator | undefined> {
-    if ("css" in t || "testid" in t) return undefined;
+  private async inspect(
+    st: ProbeState,
+    t: ActTarget,
+  ): Promise<{ locator?: ActLocator; target?: ActTarget }> {
+    if ("css" in t || "testid" in t) return {};
     let ref: string | undefined;
-    if ("ref" in t) ref = t.ref;
+    if ("ref" in t) ref = t.ref.replace(/^@/, "");
     else {
       const role = "role" in t ? t.role.toLowerCase() : undefined;
       const raw = "role" in t ? (t.name ?? "") : (Object.values(t)[0] as string);
@@ -275,27 +285,47 @@ export class Probes {
         const name = (r.name ?? "").toLowerCase();
         return exact ? name === want : name.includes(want);
       });
-      if (hits.length !== 1) return undefined;
+      if (hits.length !== 1) return {};
       ref = hits[0]?.[0];
     }
-    if (!ref) return undefined;
-    const at = ref.startsWith("@") ? ref : `@${ref}`;
+    if (!ref) return {};
+    const named = "ref" in t ? st.refs[ref] : undefined;
+    const want = named?.name?.trim() ? named.name : undefined;
     const b = this.rt.browser;
-    for (let attempt = 0; attempt < 2; attempt++) {
-      const box = await b.cmd<{ x: number; y: number; width: number; height: number }>(st.session, [
-        "get",
-        "box",
-        at,
-      ]);
-      const r = await b.evaluate<{ css?: string; positional?: boolean; offscreen?: boolean }>(
-        st.session,
-        `(${LOCATOR_JS})(${JSON.stringify({ x: box.x, y: box.y, width: box.width, height: box.height })})`,
-      );
-      if (r?.css) return { css: r.css, ...(r.positional ? { positional: true as const } : {}) };
-      if (!r?.offscreen) return undefined;
-      await b.cmd(st.session, ["scrollintoview", at]);
+    let r: LocatorResult | undefined;
+    try {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const box = await b.cmd<{ x: number; y: number; width: number; height: number }>(
+          st.session,
+          ["get", "box", `@${ref}`],
+        );
+        const at = { x: box.x, y: box.y, width: box.width, height: box.height };
+        r = await b.evaluate<LocatorResult>(
+          st.session,
+          `(${LOCATOR_JS})(${JSON.stringify(at)}, ${JSON.stringify(want ?? null)})`,
+        );
+        if (!r?.offscreen) break;
+        await b.cmd(st.session, ["scrollintoview", `@${ref}`]);
+      }
+    } catch {
+      return {};
     }
-    return undefined;
+    const locator = r?.css
+      ? { css: r.css, ...(r.positional ? { positional: true as const } : {}) }
+      : undefined;
+    if (!r?.renamed || !named?.role || !want) return locator ? { locator } : {};
+    const was = `@${ref} was ${named.role} "${want}" in the last snapshot, and its element now shows another item`;
+    if (r.matches === 1)
+      return {
+        ...(locator ? { locator } : {}),
+        target: { role: named.role, name: want, exact: true },
+      };
+    throw new McpaError(
+      "INPUT_INVALID",
+      r.matches === 0
+        ? `${was}; no element named "${want}" is on the page any more. Take a new snapshot.`
+        : `${was}; ${r.matches} elements are named "${want}", so it is ambiguous. Take a new snapshot and pick one, or use a css target.`,
+    );
   }
 
   private async tabs(session: string): Promise<{ tabId: string; active: boolean; url: string }[]> {
@@ -434,23 +464,60 @@ export class Probes {
   }
 }
 
+interface LocatorResult {
+  css?: string;
+  positional?: boolean;
+  offscreen?: boolean;
+  /** The element at the ref's box no longer has the snapshot's name; matches counts those that do. */
+  renamed?: boolean;
+  matches?: number;
+}
+
 /**
  * Page script: the element whose box this is, and the shortest unique CSS selector for it built
  * only from attributes that do not change with the UI language (test ids, id, name, type, role,
  * form action, classes without digits), never from aria-label, title, placeholder, alt or text.
  * Values with ':' or three digits are left out: generated ids and hashed classes change per build
  * and may carry account ids. Falls back to a positional path under the nearest stable ancestor.
+ *
+ * With want (the ref's name in the snapshot), it first checks that the element still has that
+ * name among the sources an accessible name comes from (aria-label, aria-labelledby, labels,
+ * placeholder, title, alt, a button's value, text). When it does not, it counts the interactive
+ * elements that do, and builds the selector for the one that does when there is exactly one.
  */
-const LOCATOR_JS = `(box) => {
+const LOCATOR_JS = `(box, want) => {
   const cx = box.x + box.width / 2, cy = box.y + box.height / 2;
   if (cx < 0 || cy < 0 || cx >= innerWidth || cy >= innerHeight) return { offscreen: true };
   const off = (e) => {
     const r = e.getBoundingClientRect();
     return Math.abs(r.x - box.x) + Math.abs(r.y - box.y) + Math.abs(r.width - box.width) + Math.abs(r.height - box.height);
   };
+  const ACTIVE = "a,button,input,select,textarea,summary,[role],[tabindex],[contenteditable]";
   const hits = document.elementsFromPoint(cx, cy).filter((e) => off(e) <= 4);
-  const el = hits.find((e) => e.matches("a,button,input,select,textarea,summary,label,[role],[tabindex],[contenteditable]")) ?? hits[0];
+  let el = hits.find((e) => e.matches(ACTIVE + ",label")) ?? hits[0];
   if (!el) return {};
+  const norm = (v) => (v ?? "").replace(/\\s+/g, " ").trim().toLowerCase();
+  const names = (e) => [
+    e.getAttribute("aria-label"),
+    (e.getAttribute("aria-labelledby") ?? "").split(/\\s+/).map((id) => document.getElementById(id)?.textContent ?? "").join(" "),
+    ...[...(e.labels ?? [])].map((l) => l.innerText),
+    e.getAttribute("placeholder"),
+    e.getAttribute("aria-placeholder"),
+    e.getAttribute("title"),
+    e.getAttribute("alt"),
+    ["submit", "button", "reset"].includes(e.type) ? e.value : "",
+    e.innerText,
+    e.textContent,
+    [...e.querySelectorAll("img[alt],[aria-label]")].map((x) => x.getAttribute("alt") ?? x.getAttribute("aria-label")).join(" "),
+  ].map(norm);
+  const extra = {};
+  if (want !== null && !names(el).includes(norm(want))) {
+    const same = [...document.querySelectorAll(ACTIVE)].filter((e) => names(e).includes(norm(want)));
+    extra.renamed = true;
+    extra.matches = same.length;
+    if (same.length !== 1) return extra;
+    el = same[0];
+  }
   const ATTRS = ["data-testid", "data-test", "data-test-id", "data-qa", "data-cy", "id", "name", "type", "role", "for", "autocomplete", "inputmode", "enterkeyhint", "action", "method"];
   const LANDMARKS = ["header", "nav", "main", "footer", "aside", "form", "dialog", "search"];
   const stable = (v) => !!v && v.length <= 40 && !/[\\s:]/.test(v) && (v.match(/\\d/g) ?? []).length < 3;
@@ -475,10 +542,10 @@ const LOCATOR_JS = `(box) => {
   const one = parts(el);
   const mine = one.slice();
   for (let i = 0; i < one.length; i++) for (let j = i + 1; j < one.length; j++) mine.push(one[i] + one[j].slice(el.localName.length));
-  for (const s of mine) if (unique(s)) return { css: s };
+  for (const s of mine) if (unique(s)) return { ...extra, css: s };
   const anchors = (a) => parts(a).concat(LANDMARKS.includes(a.localName) ? [a.localName] : []);
   for (let a = el.parentElement, d = 0; a && a !== document.body && d < 6; a = a.parentElement, d++)
-    for (const x of anchors(a)) for (const s of mine.concat(el.localName)) if (unique(x + " " + s)) return { css: x + " " + s };
+    for (const x of anchors(a)) for (const s of mine.concat(el.localName)) if (unique(x + " " + s)) return { ...extra, css: x + " " + s };
   const path = [];
   for (let e = el, d = 0; e.parentElement && d < 8; e = e.parentElement, d++) {
     const same = [...e.parentElement.children].filter((c) => c.localName === e.localName);
@@ -486,8 +553,8 @@ const LOCATOR_JS = `(box) => {
     const a = e.parentElement;
     for (const x of a === document.body ? ["body"] : anchors(a)) {
       const s = x + " > " + path.join(" > ");
-      if (unique(s)) return { css: s, positional: true };
+      if (unique(s)) return { ...extra, css: s, positional: true };
     }
   }
-  return {};
+  return extra;
 }`;

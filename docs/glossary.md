@@ -28,6 +28,7 @@ Ids used across the docs:
 - **strategy** — one way to run a tool: `request` or `ui`. A tool lists them in order; later ones are fallbacks.
 - **request strategy** — replays the site's own request inside the page, through one fixed `fetch` wrapper (SPEC §7.3). An `html` response is read by the strategy's `extract.js` in the same call ([0026](decisions/0026-request-strategies-read-html-and-the-probe-drafts-requests.md)).
 - **ui strategy** — a list of **UI steps** (`open`, `wait`, `click`, `fill`, `type`, `extract`, …) run through agent-browser.
+- **snapshot ref** — `@e3`: an element of the latest snapshot, for `builder_act` only. `builder_act` checks it still shows the name the snapshot gave it, and otherwise re-resolves it by that name or refuses ([0029](decisions/0029-builder-act-checks-a-ref-against-its-snapshot-name.md)). Never in a manifest.
 - **durable locator** — a step target that survives a re-render: `role`+`name`, `label`, `placeholder`, `text`, `testid`, `css`. Never a snapshot ref like `@e3`. Only `css` and `testid` also survive another UI language; `builder_act` returns a `css` one as `locator` ([0028](decisions/0028-ui-steps-find-elements-without-the-pages-language.md)).
 - **submits** — `"submits": true` on the UI step that sends a write. No fallback after it.
 - **placeholder** — `{{name}}` in a manifest: an input field, `{{tokens.x}}`, or in evals `{{run.id}}`, `{{account.x}}`, `{{result.x}}`, `{{input.x}}`. A value never leaves its slot.
@@ -105,4 +106,5 @@ Ids used across the docs:
 - **bench** — `bun run bench`: the performance scenarios on the fixture site ([0027](decisions/0027-performance-is-gated.md)).
 - **command baseline** — `bench/baseline.json`: the agent-browser commands one call of each bench scenario sends. Any difference fails.
 - **A/B timing** — `bun run bench:ab <ref>`: the bench for HEAD and a base commit, alternating on one machine; a scenario fails when it is over 1.25× and 5 ms slower.
+- **locator bench** — `bun run bench:locators`: report-only measurements of locator kinds, locale replay and snapshot refs on the fixture's `/products` page.
 - **live site** — a real website. Never in tests or CI; only with the user's accounts, at human pace.

@@ -64,6 +64,8 @@ export interface Fixture {
   csrfTokens(): string[];
   /** Live page tokens (only in inline script state). */
   pageTokens(): string[];
+  /** What /products reported, in order: "click:<sku>" for a Buy click, "changed:<mode>" after it re-rendered. */
+  events: string[];
   stop(): void;
 }
 
@@ -72,6 +74,7 @@ export function startFixture(): Fixture {
   const notes = new Map<string, Note>();
   const usedSigs = new Set<string>();
   const writes: Note[] = [];
+  const events: string[] = [];
   const flags: FixtureFlags = {
     challenge: false,
     drift: false,
@@ -219,6 +222,53 @@ export function startFixture(): Fixture {
             `<p class="s"></p><script>fetch(${JSON.stringify(`${otherOrigin}/v1/status`)}).then((r) => r.json()).then((j) => { document.querySelector(".s").textContent = j.status; });</script>`,
             session.csrf,
           );
+        case "GET /products": {
+          // A product list in English or Vietnamese whose markup does not change with the
+          // language. mode re-renders it `at` ms after load, the ways real lists do: clone (same
+          // markup, new nodes), reorder (new nodes, reversed), rotate (a virtualized list reusing
+          // its nodes for other items), shift (reused nodes, all new items), remove (one item
+          // gone), navigate (the page reloads itself). same=1 gives every Buy button one name.
+          const vi = url.searchParams.get("lang") === "vi";
+          const n = Number(url.searchParams.get("n") ?? 3);
+          const same = url.searchParams.get("same") === "1";
+          const L = vi
+            ? { find: "Tìm sản phẩm", go: "Tìm kiếm", product: "Sản phẩm", buy: "Mua" }
+            : { find: "Search products", go: "Search", product: "Product", buy: "Buy" };
+          const item = (i: number) =>
+            `<li data-sku="p${i}"><span class="name">${L.product} ${i}</span> <button type="button" class="buy" data-sku="p${i}">${L.buy}${same ? "" : ` ${i}`}</button></li>`;
+          return page(
+            "Products",
+            `<form action="/search" role="search"><input name="q" placeholder="${L.find}"><button type="submit">${L.go}</button></form>
+             <ul class="products">${Array.from({ length: n }, (_, i) => item(i)).join("")}</ul>
+             <script>
+               const L = ${JSON.stringify({ ...L, same, n })};
+               const beacon = (e) => navigator.sendBeacon("/api/events", e);
+               document.addEventListener("click", (e) => { const b = e.target.closest("button.buy"); if (b) beacon("click:" + b.dataset.sku); });
+               const show = (li, i) => {
+                 li.dataset.sku = "p" + i;
+                 li.querySelector(".name").textContent = L.product + " " + i;
+                 const b = li.querySelector("button");
+                 b.dataset.sku = "p" + i;
+                 b.textContent = L.same ? L.buy : L.buy + " " + i;
+               };
+               const modes = {
+                 clone: (ul) => { ul.innerHTML = ul.innerHTML; },
+                 reorder: (ul) => ul.replaceChildren(...[...ul.children].reverse().map((li) => li.cloneNode(true))),
+                 rotate: (ul) => [...ul.children].forEach((li, i) => show(li, (i + 1) % L.n)),
+                 shift: (ul) => [...ul.children].forEach((li, i) => show(li, i + L.n)),
+                 remove: (ul) => ul.children[1].remove(),
+                 navigate: () => location.replace(location.pathname + "?lang=" + (${vi} ? "vi" : "en")),
+               };
+               const p = new URLSearchParams(location.search);
+               const mode = p.get("mode");
+               if (modes[mode]) setTimeout(() => { beacon("changed:" + mode); modes[mode](document.querySelector("ul.products")); }, Number(p.get("at") ?? 0));
+             </script>`,
+            session.csrf,
+          );
+        }
+        case "POST /api/events":
+          events.push(await req.text());
+          return new Response(null, { status: 204 });
         case "GET /api/notes/pinned":
           if (req.headers.get("x-page-token") !== pageTokenOf(session.csrf))
             return Response.json({ error: "bad page token" }, { status: 403 });
@@ -350,6 +400,7 @@ export function startFixture(): Fixture {
     sessionIds: () => [...sessions.keys()],
     csrfTokens: () => [...sessions.values()].map((s) => s.csrf),
     pageTokens: () => [...sessions.values()].map((s) => pageTokenOf(s.csrf)),
+    events,
     stop: () => {
       server.stop(true);
       other.stop(true);

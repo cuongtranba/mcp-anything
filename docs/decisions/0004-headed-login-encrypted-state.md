@@ -1,6 +1,6 @@
 # 0004 Headed login once, encrypted state, key in the OS keychain
 
-Date: 2026-12-13. Status: accepted, amended. Alias: SPEC decision **D4**. Amended by [0016](0016-login-import-from-a-signed-in-browser.md) (a login can also be imported).
+Date: 2026-12-13. Status: accepted, amended. Alias: SPEC decision **D4**. Amended by [0016](0016-login-import-from-a-signed-in-browser.md) (a login can also be imported) and [0025](0025-login-links-resume-the-call.md) (a login link; the login can be shown live in its page).
 
 ## Context
 

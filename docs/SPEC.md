@@ -238,12 +238,14 @@ One per manifest tool, named `<site>_<tool>`, with the manifest's `input` and `o
 
 Exposure follows eval status (§9). `verified` and `degraded` tools are listed. Site package manifests are verified by their maintainer before each release, so their tools are also listed while still `unverified` locally. For user manifests, `unverified` and `failing` tools are hidden unless `serve --all` is set. When status changes, the server sends `notifications/tools/list_changed`.
 
+A call that hits a login wall gives a login link and, when it can run again safely, carries on after the user logs in (§8.1).
+
 ### Management tools
 
 | Tool | Purpose |
 |------|---------|
 | `mcpa_sites` | Lists sites, login state (logged in / expired / challenge / none) and each tool's status and last eval time. |
-| `mcpa_login {site}` | Opens a headed window on the user's screen and waits up to 10 minutes for `auth.check` to pass, then saves encrypted state. It also clears a challenge, because the user solves it in the window. |
+| `mcpa_login {site, importFrom?}` | Opens a headed window on the user's screen and waits up to 10 minutes for `auth.check` to pass, then saves encrypted state. It also clears a challenge, because the user solves it in the window. In the stream login view (§8.1) it gives a login link instead. `importFrom` imports the login from a browser the user is signed in to. |
 | `mcpa_logout {site}` | Deletes the site's state file and closes its session. |
 | `mcpa_eval {site, tools?, writes?, strategy?}` | Runs evals (§9). `writes` defaults to false. |
 | `mcpa_report {reportId, action: "preview" \| "file", confirmToken?}` | Preview returns the redacted report, its path, any duplicate found, and a `confirmToken` (the sha256 of the exact body). File requires that token, so only the body the user saw can be filed. When the client supports MCP elicitation, the server also asks the user directly. |
@@ -339,6 +341,19 @@ stateDiagram-v2
 - **Re-save:** after calls, state is saved again at most every 5 minutes and on shutdown, so rotated cookies persist.
 - **Expiry:** a response or navigation matching `auth.expired`, or a failing `auth.check` (run when a call fails with 401 or 403), marks the site `expired`. Calls then return `SESSION_EXPIRED` with the fix ("call `mcpa_login` with site X").
 - **Challenge circuit breaker:** a match on `auth.challenge` marks the site `challenged`. **All** calls to that site, reads included, fail fast with `CHALLENGE_REQUIRED` until the user clears it in a headed window. mcp-anything never tries to solve or bypass a challenge.
+
+### 8.1 Login links
+
+A login wall (`LOGIN_REQUIRED`, `SESSION_EXPIRED`, `CHALLENGE_REQUIRED`, found only through the manifest's `auth` section) gives a **login link** ([0025](decisions/0025-login-links-resume-the-call.md)). Code: `src/auth/login-runs.ts`, `src/server/login-page.ts`, `src/server/login-wall.ts`.
+
+- **Link:** `<origin>/login/<ticket>`. Over HTTP the origin is the server's own (`--public-url` or its bound address). Over stdio it is a loopback page started on first use. The ticket is 32 random bytes, kept only as a sha256 hash, and expires with its run after 10 minutes. A site has at most one open run, and a new link for the site joins it.
+- **Login view:** `serve --login-view window|stream`. The default is `window` on stdio and loopback, `stream` off loopback.
+  - `window`: opening the link starts the login window (the `mcpa-login-<site>` session, headed) on the server's machine. The page reloads every 2 seconds until the run is over.
+  - `stream`: the page asks for the **approval code** the server printed (the same code as the OAuth consent page; it is replaced after 5 wrong tries). A correct code sets an HttpOnly, SameSite=Strict viewer cookie scoped to the link and starts the login session headless. The page then shows its frames and sends the user's input over `/login/<ticket>/ws`. The socket needs the viewer cookie and the server's own `Origin`. Only `input_mouse` and `input_keyboard` events pass, rebuilt field by field, at most 120 a second; only `frame` and `status` messages come back from agent-browser's loopback stream.
+- **The run** uses the login loop above (§8, **Login**): it ends when `auth.check` passes and the state is saved, or when the link expires.
+- **Resuming the call:** when the call can run again safely and the client declared `elicitation.url`, the tool returns `input_required` with a URL elicitation for the link. Its `requestState` is sealed with HMAC-SHA256 under a key that lasts as long as the process, and names the run, site, tool and OAuth client. A call can run again safely when the tool only reads, or when the error has `preSend`. The retry waits for the run (at most until the link expires). Once the run is done, the tool runs; if the user declined or the run failed, the call returns the error.
+- **Otherwise** the error comes back with the link in its text. For a write that may have reached the site, the text says to check with a read tool before calling it again (§7.4).
+- **`mcpa_login`** in the stream view returns the link (`status: "waiting"`), or asks the client to open it and then returns `status: "active"`.
 
 ## 9. Evals
 
@@ -520,6 +535,7 @@ The engine never calls an LLM itself (D1); the scaffold only hands the user's ow
 | 2025-11-25 and older | A session per client (`Mcp-Session-Id`): a GET stream for server messages, resumable SSE (`Last-Event-ID`, the last 1000 events), `DELETE` to end it. A session belongs to the OAuth client that opened it, closes after an hour idle, and at most 64 are kept. |
 
 - Binds `127.0.0.1:7331` unless `--host` and `--port` say otherwise (`--port 0` picks a free port).
+- Also serves the login link pages, `/login/<ticket>` and `/login/<ticket>/ws` (§8.1). Off loopback the login view defaults to `stream`.
 - `Host` must be a loopback name or the `--public-url` host; a present `Origin` must be loopback or the `--public-url` host. Anything else gets 403 (DNS rebinding).
 - CORS headers are sent only to allowed origins.
 

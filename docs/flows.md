@@ -1,6 +1,6 @@
 # Lifecycle flows
 
-How the main flows run today, checked against the code on 2026-12-13. Each flow names the code that owns it and the tests that prove it. When a flow changes, update its diagram in the same commit.
+How the main flows run today, checked against the code on 2026-12-14. Each flow names the code that owns it and the tests that prove it. When a flow changes, update its diagram in the same commit.
 
 Design and rules live in [SPEC](SPEC.md); the why lives in [decisions](decisions/README.md). This page shows the order of steps only.
 
@@ -132,6 +132,28 @@ flowchart TB
 - Code: [`src/auth/sessions.ts`](../src/auth/sessions.ts), [`src/auth/import.ts`](../src/auth/import.ts), [`src/auth/keys.ts`](../src/auth/keys.ts).
 - Tests: [`test/session.e2e.test.ts`](../test/session.e2e.test.ts), [`test/import.e2e.test.ts`](../test/import.e2e.test.ts); expiry and challenge in [`test/executor.e2e.test.ts`](../test/executor.e2e.test.ts).
 - Decisions: [0004](decisions/0004-headed-login-encrypted-state.md), [0010](decisions/0010-browser-isolation.md), [0016](decisions/0016-login-import-from-a-signed-in-browser.md).
+
+### Login link
+
+A site tool that hits a login wall gives a login link and carries on after the user logs in ([SPEC §8.1](SPEC.md#81-login-links), [0025](decisions/0025-login-links-resume-the-call.md)).
+
+```mermaid
+flowchart TB
+  A["site tool hits LOGIN_REQUIRED, SESSION_EXPIRED or CHALLENGE_REQUIRED"] --> B["login link: /login/#lt;ticket#gt;, 10 min"]
+  B --> C{"read, or nothing sent, and client opens URLs?"}
+  C -->|no| D["error with the link in its text"]
+  C -->|yes| E["input_required: URL elicitation + sealed state"]
+  E --> F{"login view"}
+  F -->|window| G["page opens the login window here"]
+  F -->|stream| H["approval code, then live page over /ws"]
+  G --> I["auth.check passes, state saved encrypted"]
+  H --> I
+  I --> J["retry with the state: the tool runs"]
+```
+
+- Code: [`src/server/login-wall.ts`](../src/server/login-wall.ts), [`src/auth/login-runs.ts`](../src/auth/login-runs.ts), [`src/server/login-page.ts`](../src/server/login-page.ts), [`src/server/site-tools.ts`](../src/server/site-tools.ts).
+- Tests: [`test/login-link.e2e.test.ts`](../test/login-link.e2e.test.ts).
+- Decisions: [0025](decisions/0025-login-links-resume-the-call.md), [0011](decisions/0011-writes-never-fall-back-after-a-possible-send.md).
 
 ## Bug report
 

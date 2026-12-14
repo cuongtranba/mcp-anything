@@ -1,6 +1,7 @@
 import { McpaError } from "../errors.ts";
 import { runEvals } from "../evals/runner.ts";
 import type { Runtime } from "../runtime.ts";
+import { afterLoginLink, askToOpen } from "./login-wall.ts";
 import { mcpToolName } from "./site-tools.ts";
 import { fail, objectSchema, ok, requireString, type ToolDef } from "./tooldef.ts";
 
@@ -121,7 +122,7 @@ export function managementTools(
     {
       name: "mcpa_login",
       description:
-        "Open a visible browser window on the user's screen at the site's login page and wait (up to 10 minutes) until they have logged in. Also use it to clear a security challenge. With importFrom, reuse the login of a browser the user is already signed in to instead. The saved session is encrypted.",
+        "Log the user in to a site, or let them clear a security challenge. On their own computer a browser window opens at the site's login page and this waits (up to 10 minutes) until they have logged in. When the server runs elsewhere, it gives a login link instead: the user opens it, types the approval code the server printed, and logs in on the live login page. With importFrom, reuse the login of a browser the user is already signed in to instead. The saved session is encrypted.",
       inputSchema: objectSchema(
         {
           site: { type: "string", description: "Site id, as listed by mcpa_sites" },
@@ -134,9 +135,46 @@ export function managementTools(
         ["site"],
       ),
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
-      async run(args) {
+      async run(args, call) {
         try {
           const s = site(args);
+          const m = s.manifest;
+          // Served away from the user: a window here would not reach them, so give a login link.
+          if (
+            !(typeof args.importFrom === "string" && args.importFrom) &&
+            rt.logins.view === "stream"
+          ) {
+            const resumed = await afterLoginLink(rt, m, "mcpa_login", call);
+            if (resumed && resumed !== "resume") return resumed;
+            if (resumed === "resume")
+              return ok({
+                site: m.site.id,
+                status: "active",
+                account: (await rt.sessions.profile(m.site.id)).account ?? null,
+              });
+            if (!m.auth)
+              throw new McpaError(
+                "NOT_FOUND",
+                `${m.site.id} has no auth section; it needs no login`,
+              );
+            const link = await rt.logins.link(m);
+            if (call?.canElicitUrl)
+              return askToOpen(
+                rt,
+                m,
+                "mcpa_login",
+                call,
+                link.url,
+                link.run.id,
+                `Log in to ${m.site.name}: open the link and type the approval code shown where mcp-anything runs.`,
+              );
+            return ok({
+              site: m.site.id,
+              status: "waiting",
+              loginLink: link.url,
+              next: "Ask the user to open loginLink (valid 10 minutes), type the approval code shown where mcp-anything runs, and log in there. Then call the site's tools again.",
+            });
+          }
           const profile =
             typeof args.importFrom === "string" && args.importFrom
               ? await rt.sessions.importLogin(s.manifest, args.importFrom)

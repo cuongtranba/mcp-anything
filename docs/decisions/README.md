@@ -29,7 +29,8 @@ The first nine are the decisions SPEC §1 calls D1–D9; the SPEC table keeps th
 - **[0021](0021-one-manifest-schema-source.md)** — One manifest schema: zod is the source, JSON Schema is generated. _accepted._
 - **[0022](0022-decisions-are-numbered-adrs.md)** — Decisions are numbered ADRs; SPEC keeps its D, § and M ids. _accepted._
 - **[0023](0023-mcp-sdk-v2-and-protocol-2026-07-28.md)** — The MCP server uses SDK v2 and speaks protocol 2026-07-28 and the 2025 revisions. _accepted._
-- **[0024](0024-http-serving-needs-oauth-and-the-users-approval.md)** — HTTP serving needs OAuth and the user's approval. _accepted._
+- **[0024](0024-http-serving-needs-oauth-and-the-users-approval.md)** — HTTP serving needs OAuth and the user's approval. _accepted, amended._
+- **[0025](0025-login-links-resume-the-call.md)** — A login wall gives a login link, and the call carries on after it. _accepted._
 
 ## Write a decision
 

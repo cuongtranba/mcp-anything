@@ -63,6 +63,9 @@ Ids used across the docs:
 - **state key** — the encryption key, in the OS keychain or `MCPA_STATE_KEY`.
 - **isolation** — the driver's own agent-browser config and namespace; never the user's browser ([0010](decisions/0010-browser-isolation.md)).
 - **login import** — `login --from dia|chrome`: copy one site's cookies from a browser the user is signed in to ([0016](decisions/0016-login-import-from-a-signed-in-browser.md)).
+- **login wall** — `LOGIN_REQUIRED`, `SESSION_EXPIRED` or `CHALLENGE_REQUIRED`: the call needs the user to log in or solve a check.
+- **login link** — a one-time, 10-minute `/login/<ticket>` page where the user logs in after a login wall; the call that hit the wall carries on when it can run again safely ([0025](decisions/0025-login-links-resume-the-call.md)).
+- **login view** — where a login link's login happens: `window` (a window on the server's machine) or `stream` (the headless login browser shown live in the page, after the approval code).
 - **challenge** — a captcha or security check. It trips the **circuit breaker**: every call to that site fails with `CHALLENGE_REQUIRED` until the user clears it.
 - **expiry** — the site logged the user out: `SESSION_EXPIRED`.
 - **pushback** — the site refuses traffic (HTTP 429, or a refused page): `RATE_LIMITED`, and the call stops ([0017](decisions/0017-site-pushback-stops-the-call.md)).
@@ -74,9 +77,9 @@ Ids used across the docs:
 ## Serving over HTTP
 
 - **era** — which protocol revision a client speaks: **modern** (2026-07-28, stateless, one request at a time) or **legacy** (2025-era, with a session). One factory serves both ([0023](decisions/0023-mcp-sdk-v2-and-protocol-2026-07-28.md)).
-- **`input_required`** — a 2026-07-28 tool result that asks the client a question (elicitation) and gets the same call back with the answer; `mcpa_report` uses it to confirm filing.
+- **`input_required`** — a 2026-07-28 tool result that asks the client a question (elicitation) or to open a URL, and gets the same call back with the answer; `mcpa_report` uses it to confirm filing, site tools to send the user to a login link.
 - **listen stream** — a 2026-07-28 client's `subscriptions/listen` request, whose SSE response carries tool list changes.
-- **approval code** — the 8-character code `serve --http` prints; the user types it on the consent page to approve a new client ([0024](decisions/0024-http-serving-needs-oauth-and-the-users-approval.md)).
+- **approval code** — the 8-character code `serve --http` prints; the user types it on the consent page to approve a new client ([0024](decisions/0024-http-serving-needs-oauth-and-the-users-approval.md)), and on a login link's page in the stream view ([0025](decisions/0025-login-links-resume-the-call.md)).
 - **consent page** — `/authorize`: names the client, its scopes and redirect host, and asks for the approval code.
 - **scope** — `read` (read-only tools) or `write` (tools that act for the user; implies read).
 - **step-up** — a read token calling a write tool gets 403 `insufficient_scope`, so the client asks the user for `write`.

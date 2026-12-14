@@ -83,7 +83,7 @@ bunx @cuongtran001/mcp-anything doctor
 | --- | --- |
 | `<url> [options]` | Create a site package for a website and open your agent in it (above). |
 | `serve [--all] [--no-builder] [--debug]` | The MCP server (stdio). `--debug` writes redacted traces to `~/.mcp-anything/traces`. |
-| `serve --http [--port 7331] [--host …] [--public-url https://…]` | The same server over MCP Streamable HTTP at `/mcp`, with OAuth: each client signs in, and you approve it in the browser with the approval code the server prints. |
+| `serve --http [--port 7331] [--host …] [--public-url https://…] [--login-view window\|stream]` | The same server over MCP Streamable HTTP at `/mcp`, with OAuth: each client signs in, and you approve it in the browser with the approval code the server prints. Login links show the login page live in the browser when the server runs elsewhere (`stream`). |
 | `clients [revoke <id>\|all]` | List the HTTP clients you approved, or revoke their access. |
 | `install --client …` / `doctor` | Set up a client / check agent-browser, Chrome, the keychain and saved state. |
 | `login` / `logout <site>` | Save or delete a site's encrypted session. |

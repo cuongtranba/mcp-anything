@@ -81,7 +81,14 @@ export class Sessions {
    */
   async login(
     m: Manifest,
-    o: { headed?: boolean; timeoutMs?: number; pollMs?: number } = {},
+    o: {
+      headed?: boolean;
+      timeoutMs?: number;
+      pollMs?: number;
+      /** Stream the (headless) login page: called with the stream's loopback port, again after a relaunch. */
+      onStream?: (port: number) => void;
+      signal?: AbortSignal;
+    } = {},
   ): Promise<SiteProfile> {
     if (!m.auth)
       throw new McpaError("NOT_FOUND", `${m.site.id} has no auth section; it needs no login`);
@@ -92,14 +99,16 @@ export class Sessions {
     if (await this.hasState(id)) launch.state = this.encryptedStateFile(id);
     this.browser.setLaunch(session, launch);
     await this.browser.cmd(session, ["open", m.auth.loginUrl]);
+    if (o.onStream) o.onStream(await this.streamPort(session));
     const deadline = Date.now() + (o.timeoutMs ?? 10 * 60_000);
     const origins = new Set(m.site.origins.map((x) => new URL(x).origin));
     try {
-      while (Date.now() < deadline) {
+      while (Date.now() < deadline && !o.signal?.aborted) {
         const url = await this.browser.url(session).catch(() => "");
         // A relaunched browser (the daemon restarted under us) comes back on a blank page.
         if (url === "about:blank") {
           await this.browser.cmd(session, ["open", m.auth.loginUrl]).catch(() => undefined);
+          if (o.onStream) o.onStream(await this.streamPort(session).catch(() => 0));
           continue;
         }
         if (url && origins.has(safeOrigin(url)) && !matchesAny(url, m.auth.challenge.urlPatterns)) {
@@ -119,6 +128,19 @@ export class Sessions {
     } finally {
       await this.browser.close(session);
     }
+  }
+
+  /** The loopback port of a session's page stream (agent-browser's WebSocket screencast). */
+  private async streamPort(session: string): Promise<number> {
+    const st = await this.browser.cmd<{ enabled?: boolean; port?: number | null }>(session, [
+      "stream",
+      "status",
+    ]);
+    if (st.enabled && st.port) return st.port;
+    const on = await this.browser.cmd<{ port?: number }>(session, ["stream", "enable"]);
+    if (!on.port)
+      throw new McpaError("BROWSER_ERROR", "agent-browser did not start the page stream");
+    return on.port;
   }
 
   /**

@@ -50,11 +50,13 @@ Commands:
   install --client claude-code|claude-desktop|cursor|print [--skill]
                                  Add mcp-anything to an MCP client (--skill also installs the
                                  builder skill for Claude Code)
-  serve [--all] [--no-builder] [--debug]
+  serve [--all] [--no-builder] [--debug] [--login-view window|stream]
                                  Run the MCP server on stdio (--debug writes redacted traces)
   serve --http [--port 7331] [--host 127.0.0.1] [--public-url https://…] [--no-auth]
                                  Run it over Streamable HTTP at /mcp, with OAuth: clients you
-                                 approve in the browser, with the code the server prints
+                                 approve in the browser, with the code the server prints.
+                                 Login links open a window here, or (--login-view stream, the
+                                 default off loopback) show the login page live in the link
   clients [revoke &lt;client-id&gt;|all]
                                  List the HTTP clients you approved, or revoke their access
   login <site> [--from dia|chrome|<port>|<ws-url>] [--yes]
@@ -76,11 +78,13 @@ const siteUsage = (s: SiteScope) => `${s.bin} ${s.version} (mcp-anything ${VERSI
 Usage: ${s.bin} <command> [options]
 
 Commands:
-  serve [--all] [--builder] [--debug]
+  serve [--all] [--builder] [--debug] [--login-view window|stream]
                                  Run the MCP server on stdio (--builder adds the builder tools)
   serve --http [--port 7331] [--host 127.0.0.1] [--public-url https://…] [--no-auth]
                                  Run it over Streamable HTTP at /mcp, with OAuth: clients you
-                                 approve in the browser, with the code the server prints
+                                 approve in the browser, with the code the server prints.
+                                 Login links open a window here, or (--login-view stream, the
+                                 default off loopback) show the login page live in the link
   clients [revoke &lt;client-id&gt;|all]
                                  List the HTTP clients you approved, or revoke their access
   install --client claude-code|claude-desktop|cursor|print
@@ -394,6 +398,14 @@ async function serveCmd(argv: string[], scope?: SiteScope): Promise<number> {
     debug: flag(argv, "--debug"),
     ...(scope ? { siteDir: scope.dir, name: scope.bin, sessionPrefix: "mcpa-pkg" } : {}),
   };
+  const loginView = option(argv, "--login-view");
+  if (loginView !== undefined) {
+    if (loginView !== "window" && loginView !== "stream") {
+      console.error("--login-view must be window or stream");
+      return 2;
+    }
+    o.loginView = loginView;
+  }
   if (!flag(argv, "--http")) {
     await serve(o);
     return -1;

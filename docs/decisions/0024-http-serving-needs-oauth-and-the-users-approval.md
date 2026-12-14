@@ -1,6 +1,6 @@
 # 0024 HTTP serving needs OAuth and the user's approval
 
-Date: 2026-12-13. Status: accepted.
+Date: 2026-12-13. Status: accepted, amended. Amended by [0025](0025-login-links-resume-the-call.md) (the approval code also unlocks a streamed login page).
 
 ## Context
 

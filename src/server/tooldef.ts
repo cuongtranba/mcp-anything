@@ -11,8 +11,14 @@ export interface CallContext {
   client?: ClientInfo;
   /** The client can ask its user a question (MCP elicitation). */
   canElicit: boolean;
+  /** The client can open a URL for its user (MCP URL-mode elicitation). */
+  canElicitUrl?: boolean;
   /** Answers to questions this tool asked in an earlier round (2026-07-28 input_required). */
   inputResponses?: Record<string, unknown>;
+  /** The state this tool returned with its last input_required round, echoed back (untrusted). */
+  requestState?: string;
+  /** The OAuth client calling over HTTP. */
+  clientId?: string;
 }
 
 export interface ToolDef {

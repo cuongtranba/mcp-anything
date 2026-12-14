@@ -1,4 +1,5 @@
 import { getStateKey, type KeySource } from "./auth/keys.ts";
+import { LoginRuns } from "./auth/login-runs.ts";
 import { Sessions } from "./auth/sessions.ts";
 import { AgentBrowser } from "./browser/driver.ts";
 import { ReportStore } from "./debug/reports.ts";
@@ -11,6 +12,8 @@ export interface Runtime {
   paths: Paths;
   browser: AgentBrowser;
   sessions: Sessions;
+  /** Login links and the login runs behind them. */
+  logins: LoginRuns;
   executor: Executor;
   store: ManifestStore;
   status: StatusStore;
@@ -46,11 +49,15 @@ export async function createRuntime(o: RuntimeOptions = {}): Promise<Runtime> {
   });
   const sessions = new Sessions(browser, paths, o.sessionPrefix);
   const store = await new ManifestStore(paths, o.siteDir).load();
+  const executor = new Executor(sessions, o.executor);
+  const logins = new LoginRuns(sessions);
+  logins.onLoggedIn = (id) => executor.resetSite(id);
   return {
     paths,
     browser,
     sessions,
-    executor: new Executor(sessions, o.executor),
+    logins,
+    executor,
     store,
     status: new StatusStore(paths),
     reports: new ReportStore(paths.reports, paths.traces),

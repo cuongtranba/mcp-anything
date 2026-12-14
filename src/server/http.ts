@@ -22,6 +22,8 @@ import {
   type StreamId,
   WebStandardStreamableHTTPServerTransport,
 } from "@modelcontextprotocol/server";
+import type { LoginView } from "../auth/login-runs.ts";
+import { LoginPages, type ViewerData } from "./login-page.ts";
 import { ApprovalCode, AuthorizationServer, OAuthStore } from "./oauth.ts";
 import { type App, createApp, type ServeOptions } from "./server.ts";
 import type { ToolDef } from "./tooldef.ts";
@@ -124,7 +126,9 @@ export async function serveHttp(o: ServeOptions & HttpOptions = {}): Promise<Htt
       "off loopback, OAuth needs https: put a TLS proxy in front and pass --public-url https://…",
     );
 
-  const app: App = await createApp(o);
+  // Off loopback the user is somewhere else: a window on this machine would not reach them.
+  const loginView: LoginView = o.loginView ?? (publicUrl || !loopback ? "stream" : "window");
+  const app: App = await createApp({ ...o, loginView });
   const name = o.name ?? "mcp-anything";
   const allowedHosts = [...localhostAllowedHostnames(), ...(publicUrl ? [publicUrl.hostname] : [])];
   if (!loopback && !publicUrl) allowedHosts.push(hostname(bindHost));
@@ -194,13 +198,27 @@ export async function serveHttp(o: ServeOptions & HttpOptions = {}): Promise<Htt
         ? `Too many wrong approval codes: the new approval code is ${code}`
         : `Approval code for new MCP clients: ${code} (enter it on the consent page in your browser)`,
     );
-  const as = o.noAuth
-    ? undefined
-    : new AuthorizationServer({
-        store: new OAuthStore(join(app.rt.paths.home, "oauth", `${name}.json`)),
-        approval: new ApprovalCode(announce),
-        serverName: name,
-      });
+  // One approval code approves new clients and unlocks a streamed login page.
+  const approval = o.noAuth
+    ? loginView === "stream"
+      ? new ApprovalCode((code, rotated) =>
+          log(
+            rotated
+              ? `Too many wrong approval codes: the new approval code is ${code}`
+              : `Approval code for login pages: ${code}`,
+          ),
+        )
+      : undefined
+    : new ApprovalCode(announce);
+  const as =
+    o.noAuth || !approval
+      ? undefined
+      : new AuthorizationServer({
+          store: new OAuthStore(join(app.rt.paths.home, "oauth", `${name}.json`)),
+          approval,
+          serverName: name,
+        });
+  const pages = new LoginPages(app.rt.logins, loginView === "stream" ? approval : undefined);
 
   /** The origin clients reach this server at: --public-url, else the (validated) Host header. */
   const originOf = (req: Request) =>
@@ -219,7 +237,7 @@ export async function serveHttp(o: ServeOptions & HttpOptions = {}): Promise<Htt
     return out;
   };
 
-  async function route(req: Request): Promise<Response> {
+  async function route(req: Request, srv: Bun.Server<ViewerData>): Promise<Response | undefined> {
     const url = new URL(req.url);
     // DNS rebinding: only our own host names, and browsers only from allowed origins.
     const rejected =
@@ -240,6 +258,7 @@ export async function serveHttp(o: ServeOptions & HttpOptions = {}): Promise<Htt
       });
 
     const issuer = originOf(req);
+    if (url.pathname.startsWith("/login/")) return pages.handle(req, srv, issuer);
     const resource = new URL(`${issuer}${MCP_PATH}`);
     if (as) {
       const meta = {
@@ -296,21 +315,26 @@ export async function serveHttp(o: ServeOptions & HttpOptions = {}): Promise<Htt
     return modern.fetch(req, auth ? { authInfo: auth } : {});
   }
 
-  const server = Bun.serve({
+  const server = Bun.serve<ViewerData>({
     hostname: bindHost,
     port: o.port ?? DEFAULT_HTTP_PORT,
     // SSE streams stay open for as long as the client listens.
     idleTimeout: 0,
-    async fetch(req) {
-      return withCors(req, await route(req));
+    async fetch(req, srv) {
+      const res = await route(req, srv);
+      // undefined: the request became a login viewer's WebSocket.
+      return res && withCors(req, res);
     },
+    websocket: pages.websocket,
     error(e) {
       log(`mcp-anything http: ${e.message}`);
       return rpcError(500, -32603, "Internal error");
     },
   });
   const port = server.port;
-  const url = `${publicUrl?.origin ?? `http://${hostname(bindHost)}:${port}`}${MCP_PATH}`;
+  const origin = publicUrl?.origin ?? `http://${hostname(bindHost)}:${port}`;
+  const url = `${origin}${MCP_PATH}`;
+  app.rt.logins.base = async () => origin;
 
   let closed = false;
   return {

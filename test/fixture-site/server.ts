@@ -11,6 +11,8 @@ export interface FixtureFlags {
   drift: boolean;
   /** Write requests are recorded and then never answered. */
   hangWrites: boolean;
+  /** A write is applied, then the session ends and the response is 401 (it reached the site). */
+  expireAfterWrite: boolean;
   /** API calls get an empty HTTP 429. */
   throttleApi: boolean;
   /** Pages get an empty HTTP 429, which Chrome shows as a failed navigation. */
@@ -64,6 +66,7 @@ export function startFixture(): Fixture {
     challenge: false,
     drift: false,
     hangWrites: false,
+    expireAfterWrite: false,
     throttleApi: false,
     throttlePages: false,
   };
@@ -254,6 +257,10 @@ export function startFixture(): Fixture {
           const body = (await req.json()) as { title?: string; body?: string };
           const n = createNote(body.title ?? "", body.body ?? "");
           if (flags.hangWrites) await new Promise(() => {});
+          if (flags.expireAfterWrite) {
+            sessions.clear();
+            return Response.json({ error: "unauthorized" }, { status: 401 });
+          }
           return Response.json({ note: n }, { status: 201 });
         }
       }

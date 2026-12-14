@@ -4,6 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import { AgentBrowser, ensureHome, namespaceFor, pathsFor } from "../src/index.ts";
 import { TEST_KEY, waitFor } from "./e2e-env.ts";
 import { fixtureManifest } from "./helpers.ts";
 import { CLI, cli } from "./mcp-client.ts";
@@ -179,6 +180,57 @@ describe("serve --http", () => {
 
   test("approval needs the code the server printed", async () => {
     await expect(authorize(s, "read", "WRNG-C0DE")).rejects.toThrow();
+  });
+
+  // Regression: the consent page sent Referrer-Policy: no-referrer, so a real browser posted the
+  // approval with Origin: null and the server's origin check refused it.
+  test("a user approves a client in a real browser and the client gets its code back", async () => {
+    const got: URL[] = [];
+    const callback = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      fetch(req) {
+        got.push(new URL(req.url));
+        return new Response("ok");
+      },
+    });
+    const redirect = `http://127.0.0.1:${callback.port}/callback`;
+    const paths = pathsFor(home);
+    await ensureHome(paths);
+    const browser = new AgentBrowser({
+      configPath: paths.agentBrowserConfig,
+      key: TEST_KEY,
+      namespace: namespaceFor(home),
+      cwd: home,
+    });
+    const session = "http-consent";
+    try {
+      const reg = await fetch(`${s.base}/register`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ client_name: "Browser client", redirect_uris: [redirect] }),
+      });
+      const { client_id } = (await reg.json()) as { client_id: string };
+      const q = new URLSearchParams({
+        response_type: "code",
+        client_id,
+        redirect_uri: redirect,
+        code_challenge: createHash("sha256").update("v".repeat(43)).digest("base64url"),
+        code_challenge_method: "S256",
+        state: "br0wser",
+        scope: "read",
+        resource: s.mcp,
+      });
+      await browser.cmd(session, ["open", `${s.base}/authorize?${q}`]);
+      await browser.cmd(session, ["fill", "input[name=code]", s.approvalCode()]);
+      await browser.cmd(session, ["click", "button[value=approve]"]);
+      const back = (await waitFor(async () => got[0])) as URL;
+      expect(back.searchParams.get("state")).toBe("br0wser");
+      expect(back.searchParams.get("code")).toBeTruthy();
+    } finally {
+      await browser.close(session);
+      callback.stop(true);
+    }
   });
 
   test("an approved client lists and calls tools over 2026-07-28 and over 2025-era sessions", async () => {

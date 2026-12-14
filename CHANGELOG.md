@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.1 — 2026-12-14
+
+- **Fix:** approving a client on the consent page in a browser failed with "Invalid Origin header: null". The page's referrer policy made browsers post the form without its origin.
+
 ## 0.3.0 — 2026-12-13
 
 MCP over HTTP, with OAuth sign-in, on the 2026-07-28 protocol.

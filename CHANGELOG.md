@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.5.0 — 2026-12-14
+
+Read server-rendered pages, and reach sites behind bot walls.
 
 - **Request strategies read server-rendered HTML:** `"response": {"format": "html"}` with an `extract.js` that gets the response as `doc` (parsed, its scripts never run) and returns JSON. A results page the site renders on the server is now one in-page fetch instead of opening, waiting for and scrolling the page.
 - **The catalogue gets the agent to a request faster:** a value found in a page's inline script state becomes a suggested `regex` token instead of a volatile field; a field whose value came from an earlier response is linked to it (`links`); data requests to other origins are listed (`otherOrigins`) instead of dropped without a word; and `builder_endpoint` returns a **draft request** to start `builder_try_request` from.

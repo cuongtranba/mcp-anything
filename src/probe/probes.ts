@@ -165,6 +165,7 @@ export class Probes {
       return ["find", kind, v, verb, ...values];
     };
     const typed = a.action === "fill" || a.action === "type" ? a.value : undefined;
+    const tabsBefore = a.action === "open" ? undefined : await this.tabs(s);
     st.actions.push({
       at: Date.now(),
       label:
@@ -216,12 +217,38 @@ export class Probes {
         throw new McpaError("INPUT_INVALID", `unknown action ${String(a.action)}`);
     }
     await b.cmd(s, ["wait", "--load", "networkidle"], { timeoutMs: 15_000 }).catch(() => undefined);
+    if (tabsBefore && st.recording) await this.recordNewTab(st, tabsBefore);
     const snap = await b.cmd<{ snapshot?: string }>(s, ["snapshot", "-i", "-c"]);
     const text = snap.snapshot ?? "";
     return {
       url: await b.url(s),
       snapshot: text.length > SNAPSHOT_MAX ? `${text.slice(0, SNAPSHOT_MAX)}\n… (truncated)` : text,
     };
+  }
+
+  private async tabs(session: string): Promise<{ tabId: string; active: boolean; url: string }[]> {
+    const d = await this.rt.browser.cmd<{
+      tabs?: { tabId: string; active: boolean; url: string }[];
+    }>(session, ["tab", "list"]);
+    return d.tabs ?? [];
+  }
+
+  /**
+   * agent-browser's HAR misses the first load of a tab that an action opens (a target=_blank form
+   * or link, window.open): the page and its first requests never reach the catalogue. Recording
+   * covers the new tab once it is active, so open its URL again there. Only on the site's origins,
+   * and as a GET, so a form that posted into the new tab is not sent twice.
+   */
+  private async recordNewTab(st: ProbeState, before: { tabId: string }[]): Promise<void> {
+    const tab = (await this.tabs(st.session)).find(
+      (t) => t.active && !before.some((x) => x.tabId === t.tabId),
+    );
+    if (!tab || !URL.canParse(tab.url) || !st.origins.includes(new URL(tab.url).origin)) return;
+    const b = this.rt.browser;
+    await b.cmd(st.session, ["open", tab.url]);
+    await b
+      .cmd(st.session, ["wait", "--load", "networkidle"], { timeoutMs: 15_000 })
+      .catch(() => undefined);
   }
 
   /** Stop recording, build the redacted catalogue, optionally keep the probe's login as the site's state. */

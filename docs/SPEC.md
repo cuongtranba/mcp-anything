@@ -269,7 +269,7 @@ The **skill** (`skill/SKILL.md`, also served as the MCP prompt `build-site` and 
 ## 6. Probe and capture
 
 1. **Start:** `network har start` (text bodies embedded) and `network requests --clear`. Then `webmcp list`, `snapshot -i -c`, and a login check.
-2. **Drive:** the host agent runs every flow through `builder_act`, with different inputs each time. Login happens *before* recording, so credentials aren't captured.
+2. **Drive:** the host agent runs every flow through `builder_act`, with different inputs each time. Login happens *before* recording, so credentials aren't captured. When an action opens a new tab (a `target=_blank` form or link, `window.open`), the probe opens that tab's URL again in it, because the recording misses a new tab's first load. It does so only on the site's origins, and as a GET, so a form that posted into the new tab is not sent twice.
 3. **Stop:** `network har stop <captures/…/raw.har>` (0600).
 4. **Catalogue**, built locally from the HAR:
    - Keep `xhr`/`fetch`/`document` entries on `site.origins` and drop known telemetry (`/collect`, `/track`, `/beacon`, `/log`, `/ping`, analytics domains) and static assets.

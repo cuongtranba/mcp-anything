@@ -172,4 +172,34 @@ describe("probe and builder tools", () => {
     expect(r.written).toBe(false);
     expect(r.issues.map((i) => i.code)).toContain("secret");
   });
+
+  // Regression: agent-browser's HAR missed the first load of a tab opened by an action, so a site
+  // whose search opens results in a new tab (VnExpress) had no search endpoint in the catalogue.
+  test("a page that an action opens in a new tab is in the catalogue, linked to that action", async () => {
+    await tool("builder_probe_start", { site: "fixture", url: `${env.fixture.origin}/popup` });
+    for (const q of ["bun", "pasta"]) {
+      await tool("builder_act", {
+        site: "fixture",
+        action: "open",
+        url: `${env.fixture.origin}/popup`,
+      });
+      await tool("builder_act", {
+        site: "fixture",
+        action: "fill",
+        target: { placeholder: "Find in new tab" },
+        value: q,
+      });
+      const r = await tool<{ url: string }>("builder_act", {
+        site: "fixture",
+        action: "click",
+        target: { role: "button", name: "Find" },
+      });
+      expect(r.url).toBe(`${env.fixture.origin}/search?q=${q}`);
+    }
+    const s = await tool<Summary>("builder_probe_stop", { site: "fixture" });
+    const results = s.endpoints.find((e) => e.urlTemplate.endsWith("/search"));
+    expect(results?.kind).toBe("html");
+    expect(results?.inputs).toEqual(["query:q"]);
+    expect(results?.triggeredBy[0]).toStartWith('click button "Find"');
+  });
 });

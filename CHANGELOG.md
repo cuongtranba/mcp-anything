@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Fix:** a probe now catalogues a page that an action opens in a new tab. agent-browser's recording missed a new tab's first load, so a site whose search opens its results in a new tab (VnExpress) had no search endpoint in the catalogue. The probe now opens that URL again in the new tab, on the site's origins only.
 - **Fix:** a UI `click` on a CSS target now scrolls the element into view first. agent-browser reported a click on an element cut off by the bottom of the viewport as done, yet it landed outside the page, so a button at the bottom of a tall dialog (Facebook's Post) never fired.
 
 ## 0.4.0 — 2026-12-14

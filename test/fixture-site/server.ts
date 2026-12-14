@@ -178,6 +178,13 @@ export function startFixture(): Fixture {
              </script>`,
             session.csrf,
           );
+        case "GET /popup":
+          // Like VnExpress's header search: the form opens its results in a new tab.
+          return page(
+            "Search in a new tab",
+            `<form action="/search" target="_blank"><input name="q" placeholder="Find in new tab"><button type="submit">Find</button></form>`,
+            session.csrf,
+          );
         case "GET /search":
           return page(
             "Search",

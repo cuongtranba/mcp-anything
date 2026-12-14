@@ -28,6 +28,7 @@ const RESAVE_MS = 5 * 60_000;
 export class Sessions {
   private readonly started = new Set<string>();
   private readonly lastSaved = new Map<string, number>();
+  private headlessUa: Promise<string | undefined> | undefined;
 
   constructor(
     readonly browser: AgentBrowser,
@@ -50,6 +51,28 @@ export class Sessions {
 
   encryptedStateFile(siteId: string): string {
     return `${this.stateFile(siteId)}.enc`;
+  }
+
+  /**
+   * The user agent a headless session presents when no login gave it one: the browser's own with
+   * "HeadlessChrome" written as "Chrome", because bot walls such as Cloudflare refuse the headless
+   * token on sight. Read once per process from a throwaway session; a failure is retried next time.
+   */
+  headlessUserAgent(): Promise<string | undefined> {
+    this.headlessUa ??= (async () => {
+      const s = `${this.prefix}-ua`;
+      try {
+        await this.browser.cmd(s, ["open", "about:blank"]);
+        const ua = await this.browser.evaluate<string>(s, "navigator.userAgent");
+        return ua.replace("HeadlessChrome", "Chrome");
+      } catch {
+        this.headlessUa = undefined;
+        return undefined;
+      } finally {
+        await this.browser.close(s);
+      }
+    })();
+    return this.headlessUa;
   }
 
   async hasState(siteId: string): Promise<boolean> {
@@ -226,7 +249,8 @@ export class Sessions {
     if (!this.started.has(id)) {
       const launch: LaunchOptions = { args: STEALTH_ARGS };
       if (await this.hasState(id)) launch.state = this.encryptedStateFile(id);
-      if (profile.userAgent) launch.userAgent = profile.userAgent;
+      const userAgent = profile.userAgent ?? (await this.headlessUserAgent());
+      if (userAgent) launch.userAgent = userAgent;
       this.browser.setLaunch(session, launch);
       await this.browser.cmd(session, ["open", m.site.startUrl]);
       this.started.add(id);

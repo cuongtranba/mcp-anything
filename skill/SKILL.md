@@ -101,7 +101,7 @@ Rules worth remembering:
 
 ## Lessons from real sites
 
-These come from building the Reddit, Facebook and Google Maps packages against live accounts.
+These come from building the Reddit, Facebook, Google Maps and Tierra packages against live accounts.
 
 - **Logins.** Importing a login from the user's browser works for most sites, but not all: a Google import carried 105 cookies and Maps still showed "Sign in". When an import does not take, fall back to a headed login, or build read-only tools that need no account.
 - **Pushback.** After many probes Reddit refused page loads for about 20 minutes. The engine stops with `RATE_LIMITED` on a 429 or a refused page. Stop, tell the user and wait; never retry in a loop.
@@ -112,6 +112,8 @@ These come from building the Reddit, Facebook and Google Maps packages against l
 - **Localized UI.** Labels follow the account's language (Facebook in Vietnamese: "Chuyển vào thùng rác" for Move to trash, "Xong" for Done). Prefer structure, `testid` and `css` over English text, or match every language the user's account uses.
 - **Tall dialogs.** A dialog can be taller than the session's window (Facebook's composer with a long post), leaving its button half off screen. The engine scrolls a CSS `click` target into view first. A step that only opens the next screen (Next, a post's menu) can click from `extract.js` instead, which overlays such as toasts cannot cover; keep the step that sends as a `click` marked `submits`.
 - **Matching your own post.** Feeds shorten long posts to "… See more" and turn emoticons like "8)" into emoji. To find a post you just wrote, compare letters and digits on a common prefix, not the whole text. A Facebook Page's own timeline can lag minutes behind; the home feed shows the new post at once.
+- **Bot walls.** A Cloudflare page ("Attention Required", "Sorry, you have been blocked") in a headless probe usually means the browser was recognised as headless. Probe with `headed: true`; the engine's headless sessions present a normal Chrome user agent, so check with `builder_eval` that the tools pass headless afterwards.
+- **Paths with slashes.** A placeholder is encoded so it never leaves its path segment: `{{path}}` cannot carry `a/b`. Give each segment its own input (`https://www.tierra.vn/{{category}}/{{slug}}`), and return those segments from the search tool. An empty segment leaves `//`, which many servers (WordPress) still resolve.
 - **Page scripts cannot fetch.** When a flow needs another page, add an `open` step instead of a `fetch` in `extract.js`.
 - **Ambiguous writes.** When a write ends without a clear result, it may still have posted. Look for it with a read tool (or an independent page such as Facebook's activity log) and clean it up before you try again. Guard risky writes, for example refuse to press Post unless the audience reads "Only me".
 - **Nothing personal in manifests.** No usernames, profile ids or post ids. Use `{{account.x}}` and `{{result.x}}` in evals, and scan the diff before committing.

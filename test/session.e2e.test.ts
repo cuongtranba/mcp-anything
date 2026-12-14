@@ -11,6 +11,20 @@ afterAll(async () => {
   await env?.cleanup();
 });
 
+describe("headless user agent", () => {
+  // Regression: a site with no login ran with Chrome's "HeadlessChrome" user agent, which
+  // Cloudflare-fronted sites answer with 403 on every call.
+  test("a site without login presents a Chrome user agent, not HeadlessChrome", async () => {
+    const { auth: _auth, ...rest } = env.manifest;
+    const open = { ...rest, site: { ...env.manifest.site, id: "fixture-open" } };
+    const s = await env.sessions.ensure(open);
+    const ua = await env.browser.evaluate<string>(s, "navigator.userAgent");
+    expect(ua).toContain("Chrome/");
+    expect(ua).not.toContain("HeadlessChrome");
+    await env.browser.close(s);
+  });
+});
+
 describe("login and encrypted state", () => {
   test("a tool call before login fails with LOGIN_REQUIRED", async () => {
     const err = await env.sessions.ensure(env.manifest).catch((e) => e);

@@ -97,7 +97,10 @@ export class Probes {
       !imported && (await this.rt.sessions.hasState(o.site))
         ? this.rt.sessions.encryptedStateFile(o.site)
         : undefined;
-    const userAgent = imported?.userAgent ?? profile.userAgent;
+    const userAgent =
+      imported?.userAgent ??
+      profile.userAgent ??
+      (o.headed ? undefined : await this.rt.sessions.headlessUserAgent());
     b.setLaunch(session, {
       headed: o.headed ?? false,
       args: STEALTH_ARGS,

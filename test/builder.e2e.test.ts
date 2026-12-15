@@ -229,6 +229,21 @@ describe("probe and builder tools", () => {
     expect(second.diff).toContain('+       "description": "Search notes by keyword or phrase.",');
   });
 
+  // Regression: the agent's copy still carried the version it started from, and builder_write saved
+  // it as is, so the site's version went back (0.1.2 to 0.1.1 on mcp-reddit).
+  test("builder_write never saves a version older than the saved one", async () => {
+    const m = await fixtureManifest(env.fixture.origin);
+    const stale = m.site.version;
+    await tool("builder_write", { manifest: m });
+    (m.tools[0] as { description: string }).description = "Search notes by any keyword.";
+    const saved = await tool<{ version: string }>("builder_write", { manifest: m });
+    (m.tools[0] as { description: string }).description = "Search notes by any word.";
+    m.site.version = stale;
+    const next = await tool<{ version: string }>("builder_write", { manifest: m });
+    const [a, b, c] = saved.version.split(".").map(Number);
+    expect(next.version).toBe(`${a}.${b}.${(c ?? 0) + 1}`);
+  });
+
   test("builder_write refuses a manifest with a secret literal and writes nothing", async () => {
     const m = await fixtureManifest(env.fixture.origin);
     const create = m.tools[2] as { strategies: { request: { headers: Record<string, string> } }[] };

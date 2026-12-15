@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Fix:** `builder_write` saved the version in the agent's copy of a manifest even when it was older than the saved one, so a site's version could go back (0.1.2 to 0.1.1). Changed content now always gets a version above the saved one, and unchanged content keeps it.
+
 ## 0.5.2 — 2026-12-15
 
 - **Fix:** `builder_act` refused a snapshot ref to a field inside a shadow root (Reddit's post title) with "no element named … is on the page any more". The name check now looks inside open shadow roots, and the `locator` for such a field names its outermost shadow host, which `click`, `fill` and `type` reach ([ADR 0030](docs/decisions/0030-locators-and-ref-checks-see-into-shadow-roots.md)).

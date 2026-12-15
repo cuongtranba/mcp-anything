@@ -262,7 +262,7 @@ A call that hits a login wall gives a login link and, when it can run again safe
 | `builder_try_request {site, request, input, tokens?, response?, extract?, select?, tryWithout?}` | Runs a candidate `request` strategy in the live session and returns status, a redacted response shape and the replay verdict (§7). For reads, `tryWithout` sends the request once more per listed field without it, says which fields are needed, and returns `minimalRequest`. |
 | `builder_try_ui {site, steps, params}` | Runs candidate `ui` steps and returns the extracted output or the step that failed, with a snapshot. |
 | `builder_validate {manifest}` | Runs schema and lint checks without writing. Returns blocking `issues` and non-blocking `warnings` (language-bound locators). |
-| `builder_write {manifest}` | Validates, shows a diff against the current manifest, bumps the version, writes the file, and records trust (the user saw the diff through their agent). |
+| `builder_write {manifest}` | Validates, shows a diff against the current manifest, gives changed content a version above the saved one (the patch bump, or the agent's own higher version; unchanged content keeps the saved one), writes the file, and records trust (the user saw the diff through their agent). |
 | `builder_eval {site, tools?, writes?}` | Same as `mcpa_eval`, with detailed failure output for repair. |
 
 The **skill** (`skill/SKILL.md`, also served as the MCP prompt `build-site` and copied by `install --skill`) teaches this loop: check login → probe each user goal twice → read the catalogue → pick a strategy per tool using §7 → try it → write the manifest → eval → fix until it is verified. It also teaches naming conventions, minimal input schemas, eval design and safety rules.

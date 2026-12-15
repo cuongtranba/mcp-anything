@@ -75,6 +75,14 @@ function tryManifest(
   return parsed.data;
 }
 
+/** Compares the leading major.minor.patch numbers of two semver strings. */
+function compareVersions(x: string, y: string): number {
+  const n = (v: string) => (/^(\d+)\.(\d+)\.(\d+)/.exec(v) ?? []).slice(1, 4).map(Number);
+  const [a, b] = [n(x), n(y)];
+  for (let i = 0; i < 3; i++) if ((a[i] ?? 0) !== (b[i] ?? 0)) return (a[i] ?? 0) - (b[i] ?? 0);
+  return 0;
+}
+
 /**
  * The request without one field: "query:name", "header:name", or "body:name" (a form field, or a
  * dotted path in a JSON body). Throws INPUT_INVALID when the request has no such field.
@@ -459,13 +467,17 @@ export function builderTools(d: BuilderDeps): ToolDef[] {
           if (existing) {
             const before = await Bun.file(existing.path).text();
             const prev = (JSON.parse(before) as { site: { version: string } }).site.version;
-            if (
-              raw.site &&
-              raw.site.version === prev &&
-              before.trim() !== JSON.stringify(raw, null, 2).trim()
-            ) {
-              const [a, b, c] = prev.split(".").map(Number);
-              raw.site.version = `${a}.${b}.${(c ?? 0) + 1}`;
+            if (raw.site) {
+              // The agent's copy can carry the version it read before an earlier write. Unchanged
+              // content keeps the saved version; changed content gets a version above it, so a
+              // site's version never goes back.
+              const asSaved = { ...raw, site: { ...raw.site, version: prev } };
+              if (before.trim() === JSON.stringify(asSaved, null, 2).trim())
+                raw.site.version = prev;
+              else if (compareVersions(raw.site.version ?? "0.0.0", prev) <= 0) {
+                const [a, b, c] = prev.split(".").map((n) => Number.parseInt(n, 10));
+                raw.site.version = `${a}.${b}.${(c ?? 0) + 1}`;
+              }
             }
             diff = lineDiff(before.trim(), JSON.stringify(raw, null, 2));
           }

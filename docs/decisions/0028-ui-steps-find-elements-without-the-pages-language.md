@@ -1,6 +1,6 @@
 # 0028 UI steps find elements without the page's language
 
-Date: 2026-12-14. Status: accepted.
+Date: 2026-12-14. Status: accepted; amended by [0030](0030-locators-and-ref-checks-see-into-shadow-roots.md).
 
 ## Context
 

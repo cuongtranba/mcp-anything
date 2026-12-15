@@ -484,6 +484,8 @@ interface LocatorResult {
  * name among the sources an accessible name comes from (aria-label, aria-labelledby, labels,
  * placeholder, title, alt, a button's value, text). When it does not, it counts the interactive
  * elements that do, and builds the selector for the one that does when there is exactly one.
+ * Both look inside open shadow roots. A CSS target cannot, so for an element inside one the
+ * selector names its outermost shadow host.
  */
 const LOCATOR_JS = `(box, want) => {
   const cx = box.x + box.width / 2, cy = box.y + box.height / 2;
@@ -493,13 +495,25 @@ const LOCATOR_JS = `(box, want) => {
     return Math.abs(r.x - box.x) + Math.abs(r.y - box.y) + Math.abs(r.width - box.width) + Math.abs(r.height - box.height);
   };
   const ACTIVE = "a,button,input,select,textarea,summary,[role],[tabindex],[contenteditable]";
-  const hits = document.elementsFromPoint(cx, cy).filter((e) => off(e) <= 4);
+  // agent-browser's refs, boxes and names reach into open shadow roots; document queries stop at
+  // a shadow host. Look inside each host at the point (innermost first), and search every root.
+  const roots = new Set();
+  const atPoint = (root) => {
+    roots.add(root);
+    return root.elementsFromPoint(cx, cy).flatMap((e) => (e.shadowRoot && !roots.has(e.shadowRoot) ? [...atPoint(e.shadowRoot), e] : [e]));
+  };
+  const all = (sel, root = document, out = []) => {
+    out.push(...root.querySelectorAll(sel));
+    for (const h of root.querySelectorAll("*")) if (h.shadowRoot) all(sel, h.shadowRoot, out);
+    return out;
+  };
+  const hits = [...new Set(atPoint(document))].filter((e) => off(e) <= 4);
   let el = hits.find((e) => e.matches(ACTIVE + ",label")) ?? hits[0];
   if (!el) return {};
   const norm = (v) => (v ?? "").replace(/\\s+/g, " ").trim().toLowerCase();
   const names = (e) => [
     e.getAttribute("aria-label"),
-    (e.getAttribute("aria-labelledby") ?? "").split(/\\s+/).map((id) => document.getElementById(id)?.textContent ?? "").join(" "),
+    (e.getAttribute("aria-labelledby") ?? "").split(/\\s+/).map((id) => e.getRootNode().getElementById?.(id)?.textContent ?? "").join(" "),
     ...[...(e.labels ?? [])].map((l) => l.innerText),
     e.getAttribute("placeholder"),
     e.getAttribute("aria-placeholder"),
@@ -512,12 +526,15 @@ const LOCATOR_JS = `(box, want) => {
   ].map(norm);
   const extra = {};
   if (want !== null && !names(el).includes(norm(want))) {
-    const same = [...document.querySelectorAll(ACTIVE)].filter((e) => names(e).includes(norm(want)));
+    const same = all(ACTIVE).filter((e) => names(e).includes(norm(want)));
     extra.renamed = true;
     extra.matches = same.length;
     if (same.length !== 1) return extra;
     el = same[0];
   }
+  // A CSS target cannot reach into a shadow root either: name the outermost host, which a click
+  // at its position or a fill through its focus reaches.
+  while (el.getRootNode() instanceof ShadowRoot) el = el.getRootNode().host;
   const ATTRS = ["data-testid", "data-test", "data-test-id", "data-qa", "data-cy", "id", "name", "type", "role", "for", "autocomplete", "inputmode", "enterkeyhint", "action", "method"];
   const LANDMARKS = ["header", "nav", "main", "footer", "aside", "form", "dialog", "search"];
   const stable = (v) => !!v && v.length <= 40 && !/[\\s:]/.test(v) && (v.match(/\\d/g) ?? []).length < 3;

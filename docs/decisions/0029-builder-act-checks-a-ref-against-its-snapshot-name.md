@@ -1,6 +1,6 @@
 # 0029 builder_act checks a snapshot ref against the name its snapshot gave it
 
-Date: 2026-12-14. Status: accepted.
+Date: 2026-12-14. Status: accepted; amended by [0030](0030-locators-and-ref-checks-see-into-shadow-roots.md).
 
 ## Context
 

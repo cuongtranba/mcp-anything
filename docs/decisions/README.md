@@ -35,6 +35,7 @@ The first nine are the decisions SPEC §1 calls D1–D9; the SPEC table keeps th
 - **[0027](0027-performance-is-gated.md)** — Performance is gated: an exact agent-browser command baseline, and timing against the base commit. _accepted._
 - **[0028](0028-ui-steps-find-elements-without-the-pages-language.md)** — UI steps find elements without the page's language: `builder_act` returns a CSS locator, and validation warns about text locators. _accepted._
 - **[0029](0029-builder-act-checks-a-ref-against-its-snapshot-name.md)** — `builder_act` checks a snapshot ref against the name its snapshot gave it, and re-resolves or refuses. _accepted._
+- **[0030](0030-locators-and-ref-checks-see-into-shadow-roots.md)** — Locators and ref checks see into shadow roots; a field inside one is located by its outermost host. _accepted._
 
 ## Write a decision
 

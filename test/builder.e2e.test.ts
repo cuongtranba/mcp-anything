@@ -364,6 +364,27 @@ describe("snapshot refs after the page changed", () => {
     await tool("builder_probe_stop", { site: "fixture" });
   });
 
+  // Regression: the ref check looked for the snapshot's name only outside shadow roots, so it
+  // refused a ref to a field inside one (Reddit's post title) as if the field had left the page.
+  test("a ref to a field inside a shadow root fills that field, located by its host", async () => {
+    env.fixture.events.length = 0;
+    const start = await tool<{ snapshot: string }>("builder_probe_start", {
+      site: "fixture",
+      url: `${env.fixture.origin}/products`,
+    });
+    const ref = /textbox "Note" \[ref=(e\d+)\]/.exec(start.snapshot)?.[1];
+    if (!ref) throw new Error(`no textbox "Note" in the snapshot:\n${start.snapshot}`);
+    const r = await tool<{ locator?: { css: string } }>("builder_act", {
+      site: "fixture",
+      action: "fill",
+      target: { ref: `@${ref}` },
+      value: "hello",
+    });
+    await waitFor(async () => env.fixture.events.includes("note:hello"));
+    expect(r.locator).toEqual({ css: "note-box[name='note']" });
+    await tool("builder_probe_stop", { site: "fixture" });
+  });
+
   test("a ref whose item left the page fails without clicking another item", async () => {
     const ref = await probeThenChange("shift");
     await expect(

@@ -228,21 +228,46 @@ export function startFixture(): Fixture {
           // markup, new nodes), reorder (new nodes, reversed), rotate (a virtualized list reusing
           // its nodes for other items), shift (reused nodes, all new items), remove (one item
           // gone), navigate (the page reloads itself). same=1 gives every Buy button one name.
+          // The note box keeps its textarea in a shadow root, as web-component sites do (Reddit).
           const vi = url.searchParams.get("lang") === "vi";
           const n = Number(url.searchParams.get("n") ?? 3);
           const same = url.searchParams.get("same") === "1";
           const L = vi
-            ? { find: "Tìm sản phẩm", go: "Tìm kiếm", product: "Sản phẩm", buy: "Mua" }
-            : { find: "Search products", go: "Search", product: "Product", buy: "Buy" };
+            ? {
+                find: "Tìm sản phẩm",
+                go: "Tìm kiếm",
+                product: "Sản phẩm",
+                buy: "Mua",
+                note: "Ghi chú",
+              }
+            : {
+                find: "Search products",
+                go: "Search",
+                product: "Product",
+                buy: "Buy",
+                note: "Note",
+              };
           const item = (i: number) =>
             `<li data-sku="p${i}"><span class="name">${L.product} ${i}</span> <button type="button" class="buy" data-sku="p${i}">${L.buy}${same ? "" : ` ${i}`}</button></li>`;
           return page(
             "Products",
             `<form action="/search" role="search"><input name="q" placeholder="${L.find}"><button type="submit">${L.go}</button></form>
              <ul class="products">${Array.from({ length: n }, (_, i) => item(i)).join("")}</ul>
+             <note-box name="note" style="display: inline-block"></note-box>
              <script>
                const L = ${JSON.stringify({ ...L, same, n })};
                const beacon = (e) => navigator.sendBeacon("/api/events", e);
+               customElements.define("note-box", class extends HTMLElement {
+                 constructor() {
+                   super();
+                   const root = this.attachShadow({ mode: "open", delegatesFocus: true });
+                   const t = document.createElement("textarea");
+                   t.setAttribute("aria-label", L.note);
+                   t.style.cssText = "display: block; margin: 0";
+                   t.addEventListener("input", () => beacon("note:" + t.value));
+                   root.append(t);
+                 }
+               });
                document.addEventListener("click", (e) => { const b = e.target.closest("button.buy"); if (b) beacon("click:" + b.dataset.sku); });
                const show = (li, i) => {
                  li.dataset.sku = "p" + i;

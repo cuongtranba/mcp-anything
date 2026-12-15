@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.3 — 2026-12-15
 
 - **Fix:** `builder_write` saved the version in the agent's copy of a manifest even when it was older than the saved one, so a site's version could go back (0.1.2 to 0.1.1). Changed content now always gets a version above the saved one, and unchanged content keeps it.
 

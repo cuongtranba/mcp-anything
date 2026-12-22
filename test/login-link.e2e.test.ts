@@ -2,9 +2,9 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import type { Client } from "@modelcontextprotocol/client";
-import { type E2E, makeE2E, waitFor } from "./e2e-env.ts";
+import { type E2E, makeE2E } from "./e2e-env.ts";
 import { fixtureManifest } from "./helpers.ts";
-import { authorize, connect, type Running, startHttp } from "./http-env.ts";
+import { authorize, connect, type Running, startHttp, typeLogin } from "./http-env.ts";
 import { cli } from "./mcp-client.ts";
 
 // A remote user: the server streams its login browser into the login link's page.
@@ -78,31 +78,7 @@ async function logInThroughLink(url: string, user: string): Promise<void> {
   });
   expect(unlock.status).toBe(303);
   const viewer = (unlock.headers.get("set-cookie") ?? "").split(";")[0] as string;
-  expect(await (await fetch(url, { headers: { Cookie: viewer } })).text()).toContain('id="screen"');
-  const ws = new WebSocket(`${url.replace(/^http/, "ws")}/ws`, {
-    headers: { Origin: s.base, Cookie: viewer },
-  } as unknown as string[]);
-  let frames = 0;
-  let done: { ok: boolean } | undefined;
-  ws.onmessage = (e) => {
-    const m = JSON.parse(String(e.data)) as { type: string; ok: boolean };
-    if (m.type === "frame") frames++;
-    if (m.type === "done") done = m;
-  };
-  await waitFor(async () => frames > 0);
-  const key = (k: string, code: string, text?: string) => {
-    ws.send(JSON.stringify({ type: "input_keyboard", eventType: "keyDown", key: k, code, text }));
-    ws.send(JSON.stringify({ type: "input_keyboard", eventType: "keyUp", key: k, code }));
-  };
-  const type = (t: string) => {
-    for (const ch of t) key(ch, "", ch);
-  };
-  key("Tab", "Tab");
-  type(user);
-  key("Tab", "Tab");
-  type("pw");
-  key("Enter", "Enter", "\r");
-  await waitFor(async () => done?.ok === true);
+  await typeLogin(s, url, viewer, user);
 }
 
 describe("login links", () => {

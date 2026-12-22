@@ -11,6 +11,8 @@ import type { Sessions, SiteProfile } from "./sessions.ts";
 export type LoginView = "window" | "stream";
 
 export const LOGIN_LINK_TTL_MS = 10 * 60_000;
+/** How long an expired run is still known, so its open page can say what happened. */
+const ENDED_MS = 60_000;
 
 export interface LoginRun {
   id: string;
@@ -29,7 +31,15 @@ export interface LoginRun {
   finished: Promise<void>;
 }
 
+export interface LinkOptions {
+  /** A path on this server the login page goes to when the run is over, instead of ending there. */
+  returnTo?: string;
+  /** Finish at once, without a login window, when the saved login still works. */
+  reuse?: boolean;
+}
+
 interface Internal extends LoginRun {
+  reuse: boolean;
   settle(): void;
   abort: AbortController;
 }
@@ -54,7 +64,10 @@ export class LoginRuns {
   onLoggedIn?: (siteId: string) => void;
 
   private readonly runs = new Map<string, Internal>();
-  private readonly tickets = new Map<string, { run: string; expiresAt: number }>();
+  private readonly tickets = new Map<
+    string,
+    { run: string; expiresAt: number; returnTo?: string }
+  >();
   private readonly key = randomBytes(32);
 
   constructor(
@@ -63,7 +76,10 @@ export class LoginRuns {
   ) {}
 
   /** A fresh link to the site's login page, joining the site's run if one is still open. */
-  async link(m: Manifest): Promise<{ url: string; run: LoginRun }> {
+  async link(
+    m: Manifest,
+    o: LinkOptions = {},
+  ): Promise<{ url: string; ticket: string; run: LoginRun }> {
     if (!m.auth)
       throw new McpaError("NOT_FOUND", `${m.site.id} has no auth section; it needs no login`);
     if (!this.base) throw new McpaError("NOT_FOUND", "login links are not served here");
@@ -72,9 +88,14 @@ export class LoginRuns {
       (r) => r.manifest.site.id === m.site.id && (r.state === "new" || r.state === "running"),
     );
     if (!run) run = this.create(m);
+    if (o.reuse) run.reuse = true;
     const ticket = randomBytes(32).toString("base64url");
-    this.tickets.set(sha256(ticket), { run: run.id, expiresAt: run.expiresAt });
-    return { url: `${await this.base()}/login/${ticket}`, run };
+    this.tickets.set(sha256(ticket), {
+      run: run.id,
+      expiresAt: run.expiresAt,
+      ...(o.returnTo !== undefined ? { returnTo: o.returnTo } : {}),
+    });
+    return { url: `${await this.base()}/login/${ticket}`, ticket, run };
   }
 
   /** The run a ticket opens, while it has not expired. */
@@ -82,6 +103,11 @@ export class LoginRuns {
     this.sweep();
     const t = this.tickets.get(sha256(ticket));
     return t ? this.runs.get(t.run) : undefined;
+  }
+
+  /** Where the ticket's login page goes when its run is over. */
+  returnTo(ticket: string): string | undefined {
+    return this.tickets.get(sha256(ticket))?.returnTo;
   }
 
   get(id: string): LoginRun | undefined {
@@ -95,8 +121,9 @@ export class LoginRuns {
     if (r?.state !== "new") return;
     r.state = "running";
     const id = r.manifest.site.id;
-    this.sessions
-      .login(r.manifest, {
+    const login = async (): Promise<SiteProfile> => {
+      if (r.reuse && (await this.sessions.isLoggedIn(r.manifest))) return this.sessions.profile(id);
+      const profile = await this.sessions.login(r.manifest, {
         headed: r.view === "window",
         timeoutMs: Math.max(0, r.expiresAt - Date.now()),
         signal: r.abort.signal,
@@ -107,12 +134,15 @@ export class LoginRuns {
               },
             }
           : {}),
-      })
+      });
+      this.onLoggedIn?.(id);
+      return profile;
+    };
+    login()
       .then(
         (profile) => {
           r.state = "done";
           r.profile = profile;
-          this.onLoggedIn?.(id);
         },
         (e: unknown) => {
           r.state = "failed";
@@ -194,6 +224,7 @@ export class LoginRuns {
       id: randomBytes(16).toString("base64url"),
       manifest: m,
       view: this.view,
+      reuse: false,
       state: "new",
       expiresAt: Date.now() + this.ttlMs,
       finished,
@@ -204,10 +235,10 @@ export class LoginRuns {
     return run;
   }
 
-  /** Expired runs fail and are forgotten with their tickets. */
+  /** Expired runs fail, and are forgotten with their tickets a little later. */
   private sweep(): void {
     const now = Date.now();
-    for (const [h, t] of this.tickets) if (t.expiresAt <= now) this.tickets.delete(h);
+    for (const [h, t] of this.tickets) if (t.expiresAt + ENDED_MS <= now) this.tickets.delete(h);
     for (const [id, r] of this.runs) {
       if (r.expiresAt > now) continue;
       if (r.state === "new" || r.state === "running") {
@@ -219,7 +250,7 @@ export class LoginRuns {
         );
         r.settle();
       }
-      this.runs.delete(id);
+      if (r.expiresAt + ENDED_MS <= now) this.runs.delete(id);
     }
   }
 }

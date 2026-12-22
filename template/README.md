@@ -17,7 +17,7 @@ bunx %%package%% login                          # log in once; --from dia|chrome
 bunx %%package%% eval                           # prove the tools work on your account
 ```
 
-To run it as an HTTP server that clients sign in to (OAuth; you approve each client with the code the server prints):
+To run it as an HTTP server that clients sign in to (OAuth; you allow each client in the browser, and log in to the site there if you have not yet):
 
 ```sh
 bunx %%package%% serve --http --port 7341

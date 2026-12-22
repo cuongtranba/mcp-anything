@@ -30,12 +30,13 @@ The first nine are the decisions SPEC §1 calls D1–D9; the SPEC table keeps th
 - **[0022](0022-decisions-are-numbered-adrs.md)** — Decisions are numbered ADRs; SPEC keeps its D, § and M ids. _accepted._
 - **[0023](0023-mcp-sdk-v2-and-protocol-2026-07-28.md)** — The MCP server uses SDK v2 and speaks protocol 2026-07-28 and the 2025 revisions. _accepted._
 - **[0024](0024-http-serving-needs-oauth-and-the-users-approval.md)** — HTTP serving needs OAuth and the user's approval. _accepted, amended._
-- **[0025](0025-login-links-resume-the-call.md)** — A login wall gives a login link, and the call carries on after it. _accepted._
+- **[0025](0025-login-links-resume-the-call.md)** — A login wall gives a login link, and the call carries on after it. _accepted, amended._
 - **[0026](0026-request-strategies-read-html-and-the-probe-drafts-requests.md)** — A request strategy can read server-rendered HTML, and the probe drafts the request. _accepted._
 - **[0027](0027-performance-is-gated.md)** — Performance is gated: an exact agent-browser command baseline, and timing against the base commit. _accepted._
 - **[0028](0028-ui-steps-find-elements-without-the-pages-language.md)** — UI steps find elements without the page's language: `builder_act` returns a CSS locator, and validation warns about text locators. _accepted._
 - **[0029](0029-builder-act-checks-a-ref-against-its-snapshot-name.md)** — `builder_act` checks a snapshot ref against the name its snapshot gave it, and re-resolves or refuses. _accepted._
 - **[0030](0030-locators-and-ref-checks-see-into-shadow-roots.md)** — Locators and ref checks see into shadow roots; a field inside one is located by its outermost host. _accepted._
+- **[0031](0031-allowing-a-client-includes-the-site-login.md)** — Allowing a client includes the site login, and the approval code is only for servers others can reach. _accepted._
 
 ## Write a decision
 

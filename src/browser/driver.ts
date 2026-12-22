@@ -32,6 +32,8 @@ export interface CommandEvent {
 export interface CmdOptions {
   timeoutMs?: number;
   stdin?: string;
+  /** false: fail when the session's browser had closed, instead of running the command in a new one. */
+  relaunch?: boolean;
 }
 
 /** The env every agent-browser spawn gets: inherited AGENT_BROWSER_* settings are dropped. */
@@ -123,6 +125,11 @@ export class AgentBrowser {
       args[0] ?? "",
       o,
     );
+    if (o.relaunch === false && data.lifecycle?.launched) {
+      await this.spawn(session, ["close"], "close", { timeoutMs: 20_000 }).catch(() => undefined);
+      if (launch) launch.launched = false;
+      throw new McpaError("BROWSER_ERROR", `the browser of session ${session} had closed`);
+    }
     if (
       launch &&
       !sendFlags &&

@@ -84,7 +84,7 @@ Each links the ADR that records it. Breaking one needs a new ADR and the owner's
 5. **Manifests are code.** Page scripts may not use fetch, XHR, cookies or storage (JS tripwire lint). Manifests in `~/.mcp-anything/sites` are served only after `trust`; a site package's own manifest is trusted. ([0013](docs/decisions/0013-manifests-are-code-trust-before-serve.md))
 6. **One schema.** `src/manifest/schema.ts` is the source; `schema/manifest.schema.json` is generated (CI fails on drift). ([0021](docs/decisions/0021-one-manifest-schema-source.md))
 7. **Builder actions stay allowlisted.** No eval passthrough, network routing, cookie or state commands through `builder_act`. ([0010](docs/decisions/0010-browser-isolation.md))
-8. **HTTP serving is authorized.** `serve --http` checks `Host` and `Origin`, accepts only OAuth tokens it issued for its own `/mcp` URL, stores tokens only as hashes, and approves a client only with the printed approval code. `--no-auth` stays loopback-only. ([0024](docs/decisions/0024-http-serving-needs-oauth-and-the-users-approval.md))
+8. **HTTP serving is authorized.** `serve --http` checks `Host` and `Origin`, accepts only OAuth tokens it issued for its own `/mcp` URL, stores tokens only as hashes, and gives a client access only after the user allows it on the consent page, with the printed approval code whenever others can reach the server or its login browser. `--no-auth` stays loopback-only. ([0024](docs/decisions/0024-http-serving-needs-oauth-and-the-users-approval.md), [0031](docs/decisions/0031-allowing-a-client-includes-the-site-login.md))
 
 ## Tests
 

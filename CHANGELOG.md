@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.0 — 2026-12-22
+
+Connecting a client logs you in to the site.
+
+- **Authenticate logs you in to the site:** when a client connects to a site package over HTTP, allowing it now opens the site's login page and returns to the client once you are logged in. Before, the client got its access without any login, and its first tool call failed with `LOGIN_REQUIRED`. A login that still works is reused without a window ([ADR 0031](docs/decisions/0031-allowing-a-client-includes-the-site-login.md)).
+- **No approval code on your own computer:** the consent page asks for the code only when others can reach the server (`--host`, `--public-url`) or with `--login-view stream`. A server running in the background had no terminal to show it.
+- **Fix:** stopping a server more than 15 minutes after its last call replaced the saved login with a blank one, so every restart logged you out while `sites` still said `active`. Logins lost this way need one new login.
+- **Fix:** on sites whose login check opens a page (Facebook, Reddit), the login window reloaded every 2 seconds and cleared what you were typing. The check now runs in a separate headless browser.
+
 ## 0.5.3 — 2026-12-15
 
 - **Fix:** `builder_write` saved the version in the agent's copy of a manifest even when it was older than the saved one, so a site's version could go back (0.1.2 to 0.1.1). Changed content now always gets a version above the saved one, and unchanged content keeps it.

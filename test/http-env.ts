@@ -17,13 +17,21 @@ export interface Running {
   stop(): Promise<void>;
 }
 
-export async function startHttp(home: string, args: string[] = []): Promise<Running> {
-  const proc = Bun.spawn(["bun", CLI, "serve", "--http", "--port", "0", ...args], {
-    env: { ...process.env, MCPA_HOME: home, MCPA_STATE_KEY: TEST_KEY },
-    stdout: "ignore",
-    stderr: "pipe",
-    stdin: "ignore",
-  });
+/** `bin` is the command to run: mcp-anything's own, or a site package's. */
+export async function startHttp(
+  home: string,
+  args: string[] = [],
+  bin: string = CLI,
+): Promise<Running> {
+  const proc = Bun.spawn(
+    ["bun", bin, "serve", "--http", ...(args.includes("--port") ? [] : ["--port", "0"]), ...args],
+    {
+      env: { ...process.env, MCPA_HOME: home, MCPA_STATE_KEY: TEST_KEY },
+      stdout: "ignore",
+      stderr: "pipe",
+      stdin: "ignore",
+    },
+  );
   const lines: string[] = [];
   void (async () => {
     const dec = new TextDecoder();
@@ -36,7 +44,7 @@ export async function startHttp(home: string, args: string[] = []): Promise<Runn
     }
   })();
   const urlLine = await waitFor(async () => lines.find((l) => l.includes("serving MCP over HTTP")));
-  const mcp = (urlLine as string).slice((urlLine as string).indexOf("http://")).trim();
+  const mcp = ((urlLine as string).match(/https?:\/\/\S+/) ?? [""])[0];
   return {
     base: new URL(mcp).origin,
     mcp,
@@ -54,12 +62,19 @@ export async function startHttp(home: string, args: string[] = []): Promise<Runn
 
 export const REDIRECT = "http://127.0.0.1:53682/callback";
 
-/** Register a client and run the authorization code flow the way an MCP client and its user would. */
-export async function authorize(
+export interface Tokens {
+  clientId: string;
+  access: string;
+  refresh: string;
+  scope: string;
+}
+
+/** Register a client, open its consent page and press Allow. `exchange` turns the callback into tokens. */
+export async function consent(
   s: Running,
   scope: string,
   code = s.approvalCode(),
-): Promise<{ clientId: string; access: string; refresh: string; scope: string }> {
+): Promise<{ html: string; answer: Response; exchange(callback: string): Promise<Tokens> }> {
   const reg = await fetch(`${s.base}/register`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -84,14 +99,23 @@ export async function authorize(
   expect(page.headers.get("x-frame-options")).toBe("DENY");
   const html = await page.text();
   expect(html).toContain("Test client");
-  const consent = (html.match(/name="consent" value="([^"]+)"/) ?? [])[1] ?? "";
-  const approved = await fetch(`${s.base}/authorize`, {
+  const id = (html.match(/name="consent" value="([^"]+)"/) ?? [])[1] ?? "";
+  const answer = await fetch(`${s.base}/authorize`, {
     method: "POST",
-    body: new URLSearchParams({ consent, code, decision: "approve" }),
+    body: new URLSearchParams({ consent: id, code, decision: "approve" }),
     redirect: "manual",
   });
-  expect(approved.status).toBe(302);
-  const back = new URL(approved.headers.get("location") ?? "");
+  const exchange = (callback: string) => redeem(s, clientId, verifier, callback);
+  return { html, answer, exchange };
+}
+
+async function redeem(
+  s: Running,
+  clientId: string,
+  verifier: string,
+  callback: string,
+): Promise<Tokens> {
+  const back = new URL(callback);
   expect(back.searchParams.get("state")).toBe("st4te");
   expect(back.searchParams.get("iss")).toBe(s.base);
   const tok = await fetch(`${s.base}/token`, {
@@ -108,6 +132,51 @@ export async function authorize(
   expect(tok.status).toBe(200);
   const t = (await tok.json()) as { access_token: string; refresh_token: string; scope: string };
   return { clientId, access: t.access_token, refresh: t.refresh_token, scope: t.scope };
+}
+
+/** Run the authorization code flow the way an MCP client and its user would. */
+export async function authorize(
+  s: Running,
+  scope: string,
+  code = s.approvalCode(),
+): Promise<Tokens> {
+  const { answer, exchange } = await consent(s, scope, code);
+  expect(answer.status).toBe(302);
+  return exchange(answer.headers.get("location") ?? "");
+}
+
+/** Log in to the fixture by sending keys to its login page, streamed behind a login link. */
+export async function typeLogin(
+  s: Running,
+  url: string,
+  viewer: string,
+  user: string,
+): Promise<void> {
+  expect(await (await fetch(url, { headers: { Cookie: viewer } })).text()).toContain('id="screen"');
+  const ws = new WebSocket(`${url.replace(/^http/, "ws")}/ws`, {
+    headers: { Origin: s.base, Cookie: viewer },
+  } as unknown as string[]);
+  let frames = 0;
+  let done: { ok: boolean } | undefined;
+  ws.onmessage = (e) => {
+    const m = JSON.parse(String(e.data)) as { type: string; ok: boolean };
+    if (m.type === "frame") frames++;
+    if (m.type === "done") done = m;
+  };
+  await waitFor(async () => frames > 0);
+  const key = (k: string, code: string, text?: string) => {
+    ws.send(JSON.stringify({ type: "input_keyboard", eventType: "keyDown", key: k, code, text }));
+    ws.send(JSON.stringify({ type: "input_keyboard", eventType: "keyUp", key: k, code }));
+  };
+  const type = (t: string) => {
+    for (const ch of t) key(ch, "", ch);
+  };
+  key("Tab", "Tab");
+  type(user);
+  key("Tab", "Tab");
+  type("pw");
+  key("Enter", "Enter", "\r");
+  await waitFor(async () => done?.ok === true);
 }
 
 export async function connect(

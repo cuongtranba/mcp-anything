@@ -435,7 +435,7 @@ async function serveCmd(argv: string[], scope?: SiteScope): Promise<number> {
   console.error(
     flag(argv, "--no-auth")
       ? "Authorization is OFF: any program on this machine can use your logged-in sessions."
-      : "Clients sign in with OAuth: approve each one in the browser with the approval code above.",
+      : "Clients sign in with OAuth: approve each one in the browser.",
   );
   console.error(`Claude Code: claude mcp add --transport http ${name} ${http.url}`);
   const shutdown = async () => {

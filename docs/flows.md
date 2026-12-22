@@ -181,7 +181,7 @@ sequenceDiagram
 
 ## HTTP client sign-in
 
-An MCP client connects to `serve --http` for the first time (SPEC §15, [0024](decisions/0024-http-serving-needs-oauth-and-the-users-approval.md)).
+An MCP client connects to `serve --http` for the first time (SPEC §15, [0024](decisions/0024-http-serving-needs-oauth-and-the-users-approval.md), [0031](decisions/0031-allowing-a-client-includes-the-site-login.md)).
 
 ```mermaid
 sequenceDiagram
@@ -193,7 +193,11 @@ sequenceDiagram
   C->>S: GET protected resource and authorization server metadata
   C->>S: POST /register, or a client_id metadata URL
   C->>U: open /authorize with PKCE S256, state and resource
-  U->>S: approval code from the server's terminal, Approve
+  U->>S: Allow (with the approval code when others can reach the server)
+  opt site package with auth.required
+    S-->>U: login link, unless the saved login still works
+    U->>S: logs in to the site
+  end
   S-->>C: redirect with code, state and iss
   C->>S: POST /token with the code_verifier
   S-->>C: access token for /mcp, rotating refresh token
@@ -203,8 +207,8 @@ sequenceDiagram
 
 - A tool that is not read-only, called with a read token, gets 403 `insufficient_scope` with `scope="read write"`; the client asks the user again.
 - A browser `Origin` or a `Host` that is not the server's own gets 403 before anything else.
-- Code: [`src/server/http.ts`](../src/server/http.ts), [`src/server/oauth.ts`](../src/server/oauth.ts).
-- Tests: [`test/http.e2e.test.ts`](../test/http.e2e.test.ts).
+- Code: [`src/server/http.ts`](../src/server/http.ts), [`src/server/oauth.ts`](../src/server/oauth.ts), [`src/server/login-page.ts`](../src/server/login-page.ts).
+- Tests: [`test/http.e2e.test.ts`](../test/http.e2e.test.ts), [`test/connect.e2e.test.ts`](../test/connect.e2e.test.ts).
 
 ## Release
 

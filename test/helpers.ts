@@ -8,6 +8,15 @@ export async function fixtureManifest(origin = FIXTURE_ORIGIN): Promise<Manifest
   return JSON.parse(text.replaceAll(FIXTURE_ORIGIN, origin));
 }
 
+/** The fixture's auth section with a check that opens a page, as Facebook's and Reddit's do. */
+export function withPageCheck<T extends { auth?: unknown }>(m: T, origin: string): T {
+  const check = {
+    url: `${origin}/`,
+    js: "return location.pathname === '/login' ? null : { session: 'active' };",
+  };
+  return { ...m, auth: { ...(m.auth as object), check } };
+}
+
 /** Deep copy so a test can mutate a manifest freely. */
 export function clone<T>(v: T): T {
   return structuredClone(v);

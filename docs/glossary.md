@@ -83,8 +83,8 @@ Ids used across the docs:
 - **era** — which protocol revision a client speaks: **modern** (2026-07-28, stateless, one request at a time) or **legacy** (2025-era, with a session). One factory serves both ([0023](decisions/0023-mcp-sdk-v2-and-protocol-2026-07-28.md)).
 - **`input_required`** — a 2026-07-28 tool result that asks the client a question (elicitation) or to open a URL, and gets the same call back with the answer; `mcpa_report` uses it to confirm filing, site tools to send the user to a login link.
 - **listen stream** — a 2026-07-28 client's `subscriptions/listen` request, whose SSE response carries tool list changes.
-- **approval code** — the 8-character code `serve --http` prints; the user types it on the consent page to approve a new client ([0024](decisions/0024-http-serving-needs-oauth-and-the-users-approval.md)), and on a login link's page in the stream view ([0025](decisions/0025-login-links-resume-the-call.md)).
-- **consent page** — `/authorize`: names the client, its scopes and redirect host, and asks for the approval code.
+- **approval code** — the 8-character code `serve --http` prints; the user types it on the consent page to approve a new client when others can reach the server ([0024](decisions/0024-http-serving-needs-oauth-and-the-users-approval.md)), and on a login link's page in the stream view ([0025](decisions/0025-login-links-resume-the-call.md)).
+- **consent page** — `/authorize`: names the client, its scopes and redirect host, and asks for the approval code when others can reach the server. For a site package it leads to the site's login ([0031](decisions/0031-allowing-a-client-includes-the-site-login.md)).
 - **scope** — `read` (read-only tools) or `write` (tools that act for the user; implies read).
 - **step-up** — a read token calling a write tool gets 403 `insufficient_scope`, so the client asks the user for `write`.
 - **protected resource metadata** — the RFC 9728 document at `/.well-known/oauth-protected-resource/mcp` that tells a client where to get a token.

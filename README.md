@@ -83,7 +83,7 @@ bunx @cuongtran001/mcp-anything doctor
 | --- | --- |
 | `<url> [options]` | Create a site package for a website and open your agent in it (above). |
 | `serve [--all] [--no-builder] [--debug]` | The MCP server (stdio). `--debug` writes redacted traces to `~/.mcp-anything/traces`. |
-| `serve --http [--port 7331] [--host …] [--public-url https://…] [--login-view window\|stream]` | The same server over MCP Streamable HTTP at `/mcp`, with OAuth: each client signs in, and you approve it in the browser with the approval code the server prints. Login links show the login page live in the browser when the server runs elsewhere (`stream`). |
+| `serve --http [--port 7331] [--host …] [--public-url https://…] [--login-view window\|stream]` | The same server over MCP Streamable HTTP at `/mcp`, with OAuth: each client signs in, and you allow it in the browser. Login links show the login page live in the browser when the server runs elsewhere (`stream`). |
 | `clients [revoke <id>\|all]` | List the HTTP clients you approved, or revoke their access. |
 | `install --client …` / `doctor` | Set up a client / check agent-browser, Chrome, the keychain and saved state. |
 | `login` / `logout <site>` | Save or delete a site's encrypted session. |
@@ -100,11 +100,10 @@ A site package's command takes the same subcommands without the site argument, a
 ```sh
 bunx @cuongtran001/mcp-anything serve --http
 # mcp-anything is serving MCP over HTTP at http://127.0.0.1:7331/mcp
-# Approval code for new MCP clients: K7QM-2XPA
 claude mcp add --transport http mcp-anything http://127.0.0.1:7331/mcp
 ```
 
-When the client connects, your browser opens a consent page: check the client and the access it asks for (`read` for read-only tools, `write` for tools that act for you), type the approval code and approve. Tokens are stored only as hashes; `clients revoke all` ends every client's access. Details: [SPEC §15](docs/SPEC.md#15-http-transport-and-authorization).
+When the client connects, your browser opens a consent page: check the client and the access it asks for (`read` for read-only tools, `write` for tools that act for you), and press Allow. A site package then opens the site's login page in a browser window, unless you are already logged in, and returns to the client when you are done. A server that others can reach (`--public-url`) or that streams its login page also asks for the approval code it printed. Tokens are stored only as hashes; `clients revoke all` ends every client's access. Details: [SPEC §15](docs/SPEC.md#15-http-transport-and-authorization).
 
 ### Bug reports
 

@@ -85,6 +85,7 @@ Facts where the docs and the code disagree, or where no recorded decision exists
 - **`profile/<id>.json` file mode.** PR [#2](https://github.com/cuongtranba/mcp-anything/pull/2) listed it as written 0644 (the home dir is 0700). `src/auth/sessions.ts` still writes it with the default mode. A known gap, or accepted?
 - **Site packages on npm.** README and GETTING-STARTED say to use `github:cuongtranba/mcp-<site>` "until the packages are on npm". When, and under which scope?
 - **M5 dogfood notes.** PLAN M5 asks for a transcript of a host agent building the fixture manifest from the skill alone. PR #1 deferred it to M9; PR #2 records lessons but no transcript.
+- **Compiled packages and the macOS keychain.** On the owner's Mac (2026-12-22) three compiled packages asked for the state key at every start, and the keychain entry listed only `bun` as allowed afterwards. Was it a one-time **Allow**, or does macOS not remember **Always Allow** for Bun's ad-hoc signed executables? If the second, a compiled background server needs a real signature. Until this is known, servers that start by themselves run through `bunx`.
 
 ## Proposals
 

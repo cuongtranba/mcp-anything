@@ -1,4 +1,4 @@
-import type { AgentBrowser } from "../browser/driver.ts";
+import type { BrowserDriver } from "../browser/driver.ts";
 import { pageFetch, parseBody } from "../exec/page-fetch.ts";
 import type { Manifest } from "../manifest/schema.ts";
 import { getPath } from "../manifest/select.ts";
@@ -14,7 +14,7 @@ const nonEmpty = (v: unknown) =>
 
 /** Run the manifest's logged-in check in a session whose page is already on a site origin. */
 export async function runAuthCheck(
-  browser: AgentBrowser,
+  browser: BrowserDriver,
   session: string,
   m: Manifest,
 ): Promise<CheckResult> {

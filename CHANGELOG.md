@@ -2,7 +2,16 @@
 
 ## Unreleased
 
-- **Compiled site packages:** `bun run compile` in a new site package builds `dist/<bin>`, one native executable (about 70 MB, for the platform you build on) that runs without Bun or `node_modules`. On an Apple silicon Mac its server starts in 19 ms instead of 73 ms and uses 36 MB of memory instead of 69 MB. Its `install` points the client at the executable. It still needs agent-browser ([ADR 0032](docs/decisions/0032-site-packages-compile-to-one-executable.md)).
+Finished site packages no longer need agent-browser.
+
+- **Tools run in your installed Chrome:** mcp-anything now drives Chrome itself, so using a site package needs no agent-browser and no 356 MB browser download. It finds Chrome, Chromium, Chrome Canary or Brave; `MCPA_CHROME_BIN` names another. Tools still never touch your own browser's profile: each site gets a separate Chrome on an empty temporary profile, with no debugging port. agent-browser is needed only to build or repair a site ([ADR 0033](docs/decisions/0033-tools-run-on-their-own-chrome-driver.md)). Saved logins keep working.
+- **Faster calls:** on the test site, a warm read takes 1.7 ms instead of 14.6, a read through the page's UI 13 ms instead of 297, and the first call 364 ms instead of 1,250.
+- **Changed:** a page's `confirm` or `prompt` dialog is now answered with Cancel.
+- **Changed:** closing the login window ends the login with `LOGIN_TIMEOUT` instead of opening it again.
+- **Changed:** two servers for the same site each run their own Chrome; they used to share one.
+- **`doctor`** checks that Chrome starts. In a site package, a missing agent-browser is not a failure.
+- **API:** `runtime` and `Sessions` take the new `ChromeBrowser`; `AgentBrowser` stays for the builder's probe.
+- **Compiled site packages:** `bun run compile` in a new site package builds `dist/<bin>`, one native executable (about 70 MB, for the platform you build on) that runs without Bun or `node_modules`. On an Apple silicon Mac its server starts in 19 ms instead of 73 ms and uses 36 MB of memory instead of 69 MB. Its `install` points the client at the executable. It needs only Chrome ([ADR 0032](docs/decisions/0032-site-packages-compile-to-one-executable.md)).
 - **Breaking:** Bun 1.5 or newer is required (`bun upgrade`); `doctor` fails on an older one.
 
 ## 0.6.0 — 2026-12-22

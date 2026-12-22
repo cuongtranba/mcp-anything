@@ -1,6 +1,6 @@
 import { chmod, mkdir, readdir, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
-import { readBrowserCookies, setSessionCookies } from "../auth/import.ts";
+import { readBrowserCookies } from "../auth/import.ts";
 import { STEALTH_ARGS } from "../auth/sessions.ts";
 import { McpaError } from "../errors.ts";
 import type { Locator } from "../manifest/schema.ts";
@@ -93,7 +93,7 @@ export class Probes {
       ),
     ];
     const session = `mcpa-probe-${o.site}`;
-    const b = this.rt.browser;
+    const b = this.rt.probeBrowser;
     await b.close(session);
     const profile = await this.rt.sessions.profile(o.site);
     const imported = o.importFrom
@@ -117,7 +117,7 @@ export class Probes {
       ...(userAgent ? { userAgent } : {}),
     });
     await b.cmd(session, ["open", "about:blank"]);
-    if (imported) await setSessionCookies(b, session, imported.cookies);
+    if (imported) await b.setCookies(session, imported.cookies);
     const recording = !o.headed;
     if (recording) await b.cmd(session, ["network", "har", "start"]);
     const captureId = `${o.site}/${new Date().toISOString().replace(/[:.]/g, "-")}`;
@@ -153,7 +153,7 @@ export class Probes {
   ): Promise<{ url: string; snapshot: string; locator?: ActLocator }> {
     const st = this.require(site);
     if (!st.recording) {
-      await this.rt.browser.cmd(st.session, ["network", "har", "start"]);
+      await this.rt.probeBrowser.cmd(st.session, ["network", "har", "start"]);
       st.recording = true;
     }
     return this.navigate(st, a);
@@ -163,7 +163,7 @@ export class Probes {
     st: ProbeState,
     a: ActInput,
   ): Promise<{ url: string; snapshot: string; locator?: ActLocator }> {
-    const b = this.rt.browser;
+    const b = this.rt.probeBrowser;
     const s = st.session;
     // Names and text follow the account's language; hand back a selector that does not, taken
     // before the action, which may navigate away from the element. A ref is also checked against
@@ -291,7 +291,7 @@ export class Probes {
     if (!ref) return {};
     const named = "ref" in t ? st.refs[ref] : undefined;
     const want = named?.name?.trim() ? named.name : undefined;
-    const b = this.rt.browser;
+    const b = this.rt.probeBrowser;
     let r: LocatorResult | undefined;
     try {
       for (let attempt = 0; attempt < 2; attempt++) {
@@ -329,7 +329,7 @@ export class Probes {
   }
 
   private async tabs(session: string): Promise<{ tabId: string; active: boolean; url: string }[]> {
-    const d = await this.rt.browser.cmd<{
+    const d = await this.rt.probeBrowser.cmd<{
       tabs?: { tabId: string; active: boolean; url: string }[];
     }>(session, ["tab", "list"]);
     return d.tabs ?? [];
@@ -346,7 +346,7 @@ export class Probes {
       (t) => t.active && !before.some((x) => x.tabId === t.tabId),
     );
     if (!tab || !URL.canParse(tab.url) || !st.origins.includes(new URL(tab.url).origin)) return;
-    const b = this.rt.browser;
+    const b = this.rt.probeBrowser;
     await b.cmd(st.session, ["open", tab.url]);
     await b
       .cmd(st.session, ["wait", "--load", "networkidle"], { timeoutMs: 15_000 })
@@ -356,7 +356,7 @@ export class Probes {
   /** Stop recording, build the redacted catalogue, optionally keep the probe's login as the site's state. */
   async stop(site: string, o: { saveLogin?: boolean; keepRaw?: boolean } = {}) {
     const st = this.require(site);
-    const b = this.rt.browser;
+    const b = this.rt.probeBrowser;
     const raw = join(st.dir, "raw.har");
     try {
       let entries: HarEntry[] = [];
@@ -394,7 +394,7 @@ export class Probes {
       await Bun.write(join(st.dir, "catalog.json"), `${JSON.stringify(catalog, null, 2)}\n`);
       if (o.saveLogin) {
         const ua = await b.evaluate<string>(st.session, "navigator.userAgent");
-        await this.rt.sessions.adoptLogin(site, st.session, ua, profile.account);
+        await this.rt.sessions.adoptLogin(site, st.session, ua, profile.account, b);
       }
       return summarize(catalog);
     } finally {
@@ -428,7 +428,7 @@ export class Probes {
   }
 
   async closeAll(): Promise<void> {
-    for (const st of this.active.values()) await this.rt.browser.close(st.session);
+    for (const st of this.active.values()) await this.rt.probeBrowser.close(st.session);
     this.active.clear();
   }
 
@@ -444,7 +444,7 @@ export class Probes {
 
   private async webmcp(session: string): Promise<Catalog["webmcpTools"]> {
     try {
-      const data = await this.rt.browser.cmd<{
+      const data = await this.rt.probeBrowser.cmd<{
         tools?: {
           name: string;
           description?: string;

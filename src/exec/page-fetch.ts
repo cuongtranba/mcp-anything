@@ -1,4 +1,4 @@
-import type { AgentBrowser } from "../browser/driver.ts";
+import type { BrowserDriver } from "../browser/driver.ts";
 import { McpaError } from "../errors.ts";
 import type { RenderedRequest } from "../manifest/template.ts";
 
@@ -26,7 +26,7 @@ export interface HtmlExtract {
  * navigating to it.
  */
 export async function pageFetch(
-  browser: AgentBrowser,
+  browser: BrowserDriver,
   session: string,
   req: RenderedRequest,
   timeoutMs = 30_000,

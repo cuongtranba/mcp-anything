@@ -1,5 +1,6 @@
 import Ajv, { type ValidateFunction } from "ajv";
 import type { Sessions } from "../auth/sessions.ts";
+import type { BrowserDriver } from "../browser/driver.ts";
 import { SiteLimiter } from "../browser/limiter.ts";
 import type { CallTrace } from "../debug/trace.ts";
 import { McpaError, STOPPING, type StrategyFailure, toMcpaError } from "../errors.ts";
@@ -49,7 +50,12 @@ export class Executor {
     m: Manifest,
     toolName: string,
     rawInput: unknown,
-    opts: { strategyIndex?: number; session?: string; trace?: CallTrace } = {},
+    opts: {
+      strategyIndex?: number;
+      /** Run in this browser session (the builder's probe) instead of the site's own. */
+      on?: { browser: BrowserDriver; session: string };
+      trace?: CallTrace;
+    } = {},
   ): Promise<CallResult> {
     const tool = m.tools.find((t) => t.name === toolName);
     if (!tool) throw new McpaError("NOT_FOUND", `${m.site.id} has no tool "${toolName}"`);
@@ -63,12 +69,15 @@ export class Executor {
     const limiter = this.limiter(m);
     const trace = opts.trace;
     return limiter.run(isWrite, async () => {
-      const session = opts.session ?? (await this.sessions.ensure(m));
+      const on = opts.on ?? {
+        browser: this.sessions.browser,
+        session: await this.sessions.ensure(m),
+      };
       const stopObserving = trace
-        ? this.sessions.browser.observe(session, (e) => trace.command(e))
+        ? on.browser.observe(on.session, (e) => trace.command(e))
         : undefined;
       try {
-        return await this.attempt(m, tool, input, session, isWrite, opts.strategyIndex, trace);
+        return await this.attempt(m, tool, input, on, isWrite, opts.strategyIndex, trace);
       } finally {
         stopObserving?.();
       }
@@ -79,21 +88,21 @@ export class Executor {
     m: Manifest,
     tool: ToolSpec,
     input: Record<string, unknown>,
-    session: string,
+    { browser, session }: { browser: BrowserDriver; session: string },
     isWrite: boolean,
     strategyIndex: number | undefined,
     trace: CallTrace | undefined,
   ): Promise<CallResult> {
     const toolName = tool.name;
     {
-      await this.sessions.ensureOnOrigin(m, session);
+      await this.sessions.ensureOnOrigin(m, session, browser);
       const ctx: ExecContext = {
-        browser: this.sessions.browser,
+        browser,
         sessions: this.sessions,
         manifest: m,
         tool,
         session,
-        tokens: this.tokenCache(m),
+        tokens: this.tokenCache(m, browser),
         trace,
         requestTimeoutMs: this.o.requestTimeoutMs ?? 30_000,
         stepTimeoutMs: this.o.stepTimeoutMs ?? 20_000,
@@ -128,9 +137,7 @@ export class Executor {
           err.detail.strategy ??= s.kind;
           trace?.error(err);
           if (trace?.screenshotPath && s.kind === "ui")
-            await this.sessions.browser
-              .cmd(session, ["screenshot", trace.screenshotPath])
-              .catch(() => undefined);
+            await browser.cmd(session, ["screenshot", trace.screenshotPath]).catch(() => undefined);
           if (STOPPING.has(err.errorClass)) {
             err.failures = failures;
             throw err;
@@ -153,7 +160,7 @@ export class Executor {
             status: err.detail.status,
           });
           last = err;
-          await this.sessions.ensureOnOrigin(m, session).catch(() => undefined);
+          await this.sessions.ensureOnOrigin(m, session, browser).catch(() => undefined);
         }
       }
       const final = last ?? new McpaError("STEP_FAILED", "no strategy ran");
@@ -180,10 +187,10 @@ export class Executor {
     return l;
   }
 
-  private tokenCache(m: Manifest): TokenCache {
+  private tokenCache(m: Manifest, browser: BrowserDriver): TokenCache {
     const hit = this.tokens.get(m.site.id);
     if (hit && hit.m === m) return hit.cache;
-    const cache = new TokenCache(this.sessions.browser, m);
+    const cache = new TokenCache(browser, m);
     this.tokens.set(m.site.id, { m, cache });
     return cache;
   }

@@ -1,13 +1,14 @@
 # %%package%%
 
-An MCP server for [%%host%%](%%url%%), built with [mcp-anything](https://github.com/cuongtranba/mcp-anything). It works through **your own logged-in browser session**, driven by [agent-browser](https://github.com/vercel-labs/agent-browser).
+An MCP server for [%%host%%](%%url%%), built with [mcp-anything](https://github.com/cuongtranba/mcp-anything). It works through **your own logged-in browser session**, in your installed Chrome.
 
 > ⚠️ Automating a website with your own account may break its terms of service and can get your account restricted. This is a personal, local tool: it acts as you at human speed and stops at the first security challenge. Your cookies never leave your machine.
 
 ## Requirements
 
 - [Bun](https://bun.sh) ≥ 1.5
-- [agent-browser](https://github.com/vercel-labs/agent-browser) ≥ 0.37 (`npm i -g agent-browser && agent-browser install`)
+- Google Chrome, or another Chromium-based browser (tools use it on a separate empty profile, never your own)
+- Only to change the tools: [agent-browser](https://github.com/vercel-labs/agent-browser) ≥ 0.37 (`npm i -g agent-browser`)
 
 ## Install
 

@@ -6,7 +6,7 @@ How to change mcp-anything and leave the docs true. The rules every agent follow
 
 ```sh
 bun install
-npm i -g agent-browser && agent-browser install   # ≥ 0.37
+npm i -g agent-browser   # ≥ 0.37, for the builder's probe; Chrome must be installed too
 bun run check
 ```
 
@@ -59,7 +59,7 @@ In Claude Code, a Stop hook ([`scripts/docs-sync-hook.ts`](../scripts/docs-sync-
 bun run check     # Biome, tsc, all tests; read the exit code
 bun run smoke     # template/, package files, cli or scaffold changed
 bun run schema && git diff --exit-code schema   # schema changed
-bun run bench     # src/ changed: agent-browser commands per call must match bench/baseline.json
+bun run bench     # src/ changed: browser commands per call must match bench/baseline.json
 bun run bench:ab origin/main   # timing against main on this machine (CI's perf job)
 ```
 
@@ -69,7 +69,7 @@ bun run bench:ab origin/main   # timing against main on this machine (CI's perf 
 
 ### Performance
 
-CI's `perf` job fails a push or pull request when a call sends a different number of agent-browser commands than [`bench/baseline.json`](../bench/baseline.json) holds, or when a scenario got slower than the base commit on the same runner (median over 1.25× and more than 5 ms) ([0027](decisions/0027-performance-is-gated.md)).
+CI's `perf` job fails a push or pull request when a call sends a different number of browser commands than [`bench/baseline.json`](../bench/baseline.json) holds, or when a scenario got slower than the base commit on the same runner (median over 1.25× and more than 5 ms) ([0027](decisions/0027-performance-is-gated.md)).
 
 - A count changed on purpose, fewer or more: `bun run bench:update`, commit the baseline, and say in the commit why the count changed.
 - A timing failure: rerun `bun run bench:ab <base>` locally. A real slowdown is fixed, not waved through; the step summary of the job shows the table.

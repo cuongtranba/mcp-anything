@@ -2,10 +2,9 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  AgentBrowser,
+  ChromeBrowser,
   ensureHome,
   Manifest,
-  namespaceFor,
   type Paths,
   pathsFor,
   Sessions,
@@ -17,11 +16,10 @@ export const TEST_KEY = "a".repeat(64);
 
 export interface E2E {
   paths: Paths;
-  browser: AgentBrowser;
+  browser: ChromeBrowser;
   sessions: Sessions;
   fixture: Fixture;
   manifest: Manifest;
-  namespace: string;
   /** Log in to the fixture the way a user would, in the login window. */
   login(user?: string, m?: Manifest): Promise<void>;
   cleanup(): Promise<void>;
@@ -43,14 +41,7 @@ export async function makeE2E(): Promise<E2E> {
   const home = await mkdtemp(join(tmpdir(), "mcpa-test-"));
   const paths = pathsFor(home);
   await ensureHome(paths);
-  const namespace = namespaceFor(home);
-  const browser = new AgentBrowser({
-    configPath: paths.agentBrowserConfig,
-    key: TEST_KEY,
-    namespace,
-    cwd: home,
-    idleTimeoutMs: 120_000,
-  });
+  const browser = new ChromeBrowser({ key: TEST_KEY, idleTimeoutMs: 120_000 });
   const sessions = new Sessions(browser, paths);
   const fixture = startFixture();
   const manifest = Manifest.parse(await fixtureManifest(fixture.origin));
@@ -60,7 +51,6 @@ export async function makeE2E(): Promise<E2E> {
     sessions,
     fixture,
     manifest,
-    namespace,
     async login(user = "alice", m = manifest) {
       const done = sessions.login(m, { headed: false, timeoutMs: 60_000, pollMs: 250 });
       // With a still-valid saved session (after a challenge), login finishes without the form.

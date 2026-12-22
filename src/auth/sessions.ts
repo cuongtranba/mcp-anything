@@ -1,12 +1,13 @@
 import { chmod, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
-import type { AgentBrowser, LaunchOptions } from "../browser/driver.ts";
+import type { ChromeBrowser, PageStream } from "../browser/chrome-driver.ts";
+import type { BrowserDriver, LaunchOptions } from "../browser/driver.ts";
 import { McpaError } from "../errors.ts";
 import type { Manifest } from "../manifest/schema.ts";
 import type { Paths } from "../paths.ts";
 import { sha256 } from "../util/hash.ts";
 import { type CheckResult, runAuthCheck } from "./check.ts";
-import { readBrowserCookies, setSessionCookies } from "./import.ts";
+import { readBrowserCookies } from "./import.ts";
 
 export type SiteStatus = "active" | "expired" | "challenged";
 
@@ -34,7 +35,7 @@ export class Sessions {
   private headlessUa: Promise<string | undefined> | undefined;
 
   constructor(
-    readonly browser: AgentBrowser,
+    readonly browser: ChromeBrowser,
     private readonly p: Paths,
     /** Session-name prefix; the CLI uses its own so it never drives a running server's browser. */
     private readonly prefix = "mcpa",
@@ -57,17 +58,16 @@ export class Sessions {
   }
 
   /**
-   * The user agent a headless session presents when no login gave it one: the browser's own with
-   * "HeadlessChrome" written as "Chrome", because bot walls such as Cloudflare refuse the headless
-   * token on sight. Read once per process from a throwaway session; a failure is retried next time.
+   * The user agent a headless tool session presents when no login gave it one, for the probe, which
+   * runs in another driver. Read once per process from a throwaway session; a failure is retried
+   * next time.
    */
   headlessUserAgent(): Promise<string | undefined> {
     this.headlessUa ??= (async () => {
       const s = `${this.prefix}-ua`;
       try {
         await this.browser.cmd(s, ["open", "about:blank"]);
-        const ua = await this.browser.evaluate<string>(s, "navigator.userAgent");
-        return ua.replace("HeadlessChrome", "Chrome");
+        return await this.browser.evaluate<string>(s, "navigator.userAgent");
       } catch {
         this.headlessUa = undefined;
         return undefined;
@@ -111,8 +111,8 @@ export class Sessions {
       headed?: boolean;
       timeoutMs?: number;
       pollMs?: number;
-      /** Stream the (headless) login page: called with the stream's loopback port, again after a relaunch. */
-      onStream?: (port: number) => void;
+      /** Show the (headless) login page to the user elsewhere: called once it is open. */
+      onStream?: (page: PageStream) => void;
       signal?: AbortSignal;
     } = {},
   ): Promise<SiteProfile> {
@@ -121,11 +121,12 @@ export class Sessions {
     const id = m.site.id;
     const session = this.loginSession(id);
     await this.browser.close(session);
-    const launch: LaunchOptions = { headed: o.headed ?? true, args: STEALTH_ARGS };
+    const headed = o.headed ?? true;
+    const launch: LaunchOptions = { headed, args: STEALTH_ARGS };
     if (await this.hasState(id)) launch.state = this.encryptedStateFile(id);
     this.browser.setLaunch(session, launch);
     await this.browser.cmd(session, ["open", m.auth.loginUrl]);
-    if (o.onStream) o.onStream(await this.streamPort(session));
+    o.onStream?.(this.browser.stream(session));
     const deadline = Date.now() + (o.timeoutMs ?? 10 * 60_000);
     const origins = new Set(m.site.origins.map((x) => new URL(x).origin));
     // A check that opens a page would take the user off the form they are typing in, so it runs on
@@ -142,11 +143,15 @@ export class Sessions {
     };
     try {
       while (Date.now() < deadline && !o.signal?.aborted) {
+        if (headed && !this.browser.running(session))
+          throw new McpaError(
+            "LOGIN_TIMEOUT",
+            `the ${m.site.name} login window was closed before the login finished`,
+          );
         const url = await this.browser.url(session).catch(() => "");
-        // A relaunched browser (the daemon restarted under us) comes back on a blank page.
+        // A browser that had closed (its page crashed) comes back on a blank page.
         if (url === "about:blank") {
           await this.browser.cmd(session, ["open", m.auth.loginUrl]).catch(() => undefined);
-          if (o.onStream) o.onStream(await this.streamPort(session).catch(() => 0));
           continue;
         }
         if (url && origins.has(safeOrigin(url)) && !matchesAny(url, m.auth.challenge.urlPatterns)) {
@@ -179,7 +184,7 @@ export class Sessions {
     const ua = await this.browser.evaluate<string>(session, "navigator.userAgent");
     const copy = await this.exportState(session, `${m.site.id}.check`);
     try {
-      return await this.checkState(m, copy, ua.replace("HeadlessChrome", "Chrome"));
+      return await this.checkState(m, copy, ua);
     } finally {
       await rm(copy, { force: true });
     }
@@ -211,24 +216,10 @@ export class Sessions {
     const id = m.site.id;
     const profile = await this.profile(id);
     if (!(await this.hasState(id)) || (profile.status ?? "active") !== "active") return false;
-    const userAgent = profile.userAgent ?? (await this.headlessUserAgent());
-    return this.checkState(m, this.encryptedStateFile(id), userAgent).then(
+    return this.checkState(m, this.encryptedStateFile(id), profile.userAgent).then(
       (r) => r.ok,
       () => false,
     );
-  }
-
-  /** The loopback port of a session's page stream (agent-browser's WebSocket screencast). */
-  private async streamPort(session: string): Promise<number> {
-    const st = await this.browser.cmd<{ enabled?: boolean; port?: number | null }>(session, [
-      "stream",
-      "status",
-    ]);
-    if (st.enabled && st.port) return st.port;
-    const on = await this.browser.cmd<{ port?: number }>(session, ["stream", "enable"]);
-    if (!on.port)
-      throw new McpaError("BROWSER_ERROR", "agent-browser did not start the page stream");
-    return on.port;
   }
 
   /**
@@ -247,7 +238,7 @@ export class Sessions {
     this.browser.setLaunch(session, { headed: false, args: STEALTH_ARGS, userAgent });
     try {
       await this.browser.cmd(session, ["open", "about:blank"]);
-      await setSessionCookies(this.browser, session, cookies);
+      await this.browser.setCookies(session, cookies);
       await this.browser.cmd(session, ["open", m.site.startUrl]);
       const check = await runAuthCheck(this.browser, session, m).catch(() => ({
         ok: false,
@@ -270,8 +261,10 @@ export class Sessions {
     session: string,
     ua: string,
     account: Record<string, unknown> | undefined,
+    /** The driver the session runs in, when it is the builder's probe. */
+    browser: BrowserDriver = this.browser,
   ): Promise<SiteProfile> {
-    await this.saveState(id, session);
+    await this.saveState(id, session, browser);
     await this.browser.close(this.runtimeSession(id));
     this.started.delete(id);
     return this.updateProfile(id, {
@@ -314,8 +307,7 @@ export class Sessions {
     if (!this.started.has(id)) {
       const launch: LaunchOptions = { args: STEALTH_ARGS };
       if (await this.hasState(id)) launch.state = this.encryptedStateFile(id);
-      const userAgent = profile.userAgent ?? (await this.headlessUserAgent());
-      if (userAgent) launch.userAgent = userAgent;
+      if (profile.userAgent) launch.userAgent = profile.userAgent;
       this.browser.setLaunch(session, launch);
       await this.browser.cmd(session, ["open", m.site.startUrl]);
       this.started.add(id);
@@ -325,10 +317,14 @@ export class Sessions {
   }
 
   /** Navigate back to the start page when the tab has wandered off the site's origins. */
-  async ensureOnOrigin(m: Manifest, session: string): Promise<void> {
+  async ensureOnOrigin(
+    m: Manifest,
+    session: string,
+    browser: BrowserDriver = this.browser,
+  ): Promise<void> {
     const origins = new Set(m.site.origins.map((x) => new URL(x).origin));
-    const url = await this.browser.url(session).catch(() => "");
-    if (!origins.has(safeOrigin(url))) await this.browser.cmd(session, ["open", m.site.startUrl]);
+    const url = await browser.url(session).catch(() => "");
+    if (!origins.has(safeOrigin(url))) await browser.cmd(session, ["open", m.site.startUrl]);
   }
 
   /** Re-save rotated cookies at most every few minutes. */
@@ -365,23 +361,31 @@ export class Sessions {
    * Save a session's cookies and storage as the site's encrypted state. The saved login is replaced
    * only by a complete new one, so a session whose browser had closed leaves it as it was.
    */
-  async saveState(siteId: string, session: string): Promise<void> {
-    const next = await this.exportState(session, `${siteId}.new`);
+  async saveState(
+    siteId: string,
+    session: string,
+    browser: BrowserDriver = this.browser,
+  ): Promise<void> {
+    const next = await this.exportState(session, `${siteId}.new`, browser);
     await rename(next, this.encryptedStateFile(siteId));
     this.lastSaved.set(siteId, Date.now());
   }
 
   /** Write a running session's state to an encrypted file of its own (plaintext is refused). */
-  private async exportState(session: string, name: string): Promise<string> {
+  private async exportState(
+    session: string,
+    name: string,
+    browser: BrowserDriver = this.browser,
+  ): Promise<string> {
     const plain = this.stateFile(name);
     const encrypted = this.encryptedStateFile(name);
     try {
       // Without its browser the session is blank: saving that would lose the login.
-      await this.browser.cmd(session, ["state", "save", plain], { relaunch: false });
+      await browser.cmd(session, ["state", "save", plain], { relaunch: false });
       if (await Bun.file(plain).exists())
         throw new McpaError(
           "STATE_NOT_ENCRYPTED",
-          "agent-browser wrote plaintext state; refusing to keep it",
+          "the browser driver wrote plaintext state; refusing to keep it",
         );
       await chmod(encrypted, 0o600);
       return encrypted;

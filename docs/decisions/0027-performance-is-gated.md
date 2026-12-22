@@ -1,6 +1,6 @@
 # 0027 Performance is gated: an exact command baseline, and timing against the base commit
 
-Date: 2026-12-14. Status: accepted.
+Date: 2026-12-14. Status: accepted, amended. Amended by [0033](0033-tools-run-on-their-own-chrome-driver.md) (the baseline counts browser commands; tools no longer run agent-browser).
 
 ## Context
 

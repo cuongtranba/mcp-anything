@@ -2,7 +2,7 @@
 import { join } from "node:path";
 import { prepareReport } from "./debug/assemble.ts";
 import { executeFiling, planFiling, REPO } from "./debug/filing.ts";
-import { MIN_AGENT_BROWSER, runDoctor } from "./doctor.ts";
+import { runDoctor } from "./doctor.ts";
 import { toMcpaError } from "./errors.ts";
 import { runEvals } from "./evals/runner.ts";
 import {
@@ -68,7 +68,7 @@ Commands:
   eval <site> [--tools a,b] [--writes] [--drift]
                                  Prove a site's tools work and update their status
   report [<id>] [--dry-run]      List bug reports, or preview one and file it after you confirm
-  doctor                         Check agent-browser, Chrome, the keychain and saved state
+  doctor                         Check Chrome, the keychain and saved state
   --version, -v                  Print the version
   --help, -h                     Show this help
 `;
@@ -97,7 +97,7 @@ Commands:
   eval [--tools a,b] [--writes] [--drift]
                                  Prove the tools work and update their status
   report [<id>] [--dry-run]      List bug reports, or preview one and file it after you confirm
-  doctor                         Check agent-browser, Chrome, the keychain and saved state
+  doctor                         Check Chrome, the keychain and saved state
   --version, -v                  Print the version
   --help, -h                     Show this help
 `;
@@ -492,11 +492,7 @@ async function doctor(scope?: SiteScope): Promise<number> {
       `${c.level === "ok" ? "ok  " : c.level === "warn" ? "warn" : "FAIL"} ${c.name.padEnd(13)} ${c.detail}`,
     );
   const failed = checks.filter((c) => c.level === "fail").length;
-  console.log(
-    failed
-      ? `\n${failed} problem(s) found.`
-      : `\nAll good (agent-browser ${MIN_AGENT_BROWSER}+ found).`,
-  );
+  console.log(failed ? `\n${failed} problem(s) found.` : "\nAll good.");
   return failed ? 1 : 0;
 }
 

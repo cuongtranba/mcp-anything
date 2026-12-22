@@ -7,7 +7,7 @@ import { checkSignals } from "./signals.ts";
 
 type Ctx = Record<string, unknown>;
 
-/** How to address a locator: a CSS selector, or agent-browser `find` arguments. */
+/** How to address a locator: a CSS selector, or the driver's `find` arguments. */
 type Target = { css: string } | { find: string[]; flags: string[] };
 
 function target(loc: Locator, ctx: Ctx): Target {
@@ -97,7 +97,7 @@ export async function runUiStrategy(x: ExecContext, steps: UiStep[], input: Ctx)
         if (w.ms) await b.cmd(s, ["wait", String(w.ms)]);
       } else if ("click" in step) {
         const t = target(step.click, input);
-        // agent-browser reports a CSS click on an element cut off by the viewport edge as done, yet
+        // agent-browser (the probe) reports a CSS click on an element cut off by the viewport edge as done, yet
         // the click lands outside the page. Bring it into view first; `find` clicks already do.
         if ("css" in t) await b.cmd(s, ["scrollintoview", t.css]);
         await b.cmd(s, action(t, "click"));

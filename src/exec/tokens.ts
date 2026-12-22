@@ -1,4 +1,4 @@
-import type { AgentBrowser } from "../browser/driver.ts";
+import type { BrowserDriver } from "../browser/driver.ts";
 import { McpaError } from "../errors.ts";
 import type { Manifest, Token } from "../manifest/schema.ts";
 import { getPath } from "../manifest/select.ts";
@@ -12,7 +12,7 @@ export class TokenCache {
   private readonly cache = new Map<string, { value: string; at: number }>();
 
   constructor(
-    private readonly browser: AgentBrowser,
+    private readonly browser: BrowserDriver,
     private readonly m: Manifest,
   ) {}
 

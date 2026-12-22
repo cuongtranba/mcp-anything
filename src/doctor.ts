@@ -2,7 +2,8 @@ import { readdir, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { getStateKey } from "./auth/keys.ts";
-import { AgentBrowser } from "./browser/driver.ts";
+import { findChrome, NO_CHROME } from "./browser/chrome.ts";
+import { ChromeBrowser } from "./browser/chrome-driver.ts";
 import { ManifestStore } from "./manifest/store.ts";
 import { namespaceFor, type Paths } from "./paths.ts";
 
@@ -49,18 +50,22 @@ export async function runDoctor(
     `Bun ${Bun.version} (need ${MIN_BUN} or newer)`,
   );
 
+  // Only the builder's probe runs on agent-browser. A site package is finished without it.
   const abv = await agentBrowserVersion(bin);
+  const toBuild = siteDir ? "; only needed to build or repair a site" : "";
   if (!abv)
     add(
-      "fail",
+      siteDir ? "ok" : "fail",
       "agent-browser",
-      "agent-browser not found: npm i -g agent-browser && agent-browser install",
+      siteDir
+        ? `not installed${toBuild}: npm i -g agent-browser`
+        : "agent-browser not found: npm i -g agent-browser",
     );
   else if (older(abv, MIN_AGENT_BROWSER))
     add(
-      "fail",
+      siteDir ? "warn" : "fail",
       "agent-browser",
-      `agent-browser ${abv} is older than ${MIN_AGENT_BROWSER}: npm i -g agent-browser@latest`,
+      `agent-browser ${abv} is older than ${MIN_AGENT_BROWSER}${toBuild}: npm i -g agent-browser@latest`,
     );
   else add("ok", "agent-browser", `agent-browser ${abv}`);
 
@@ -97,40 +102,29 @@ export async function runDoctor(
     `${paths.home} mode ${mode.toString(8)}${mode & 0o077 ? ": run chmod 700" : ""}`,
   );
 
-  const notes = [
-    `own agent-browser config ${paths.agentBrowserConfig}, namespace ${namespaceFor(paths.home)}`,
-  ];
-  if (await Bun.file(join(homedir(), ".agent-browser", "config.json")).exists())
-    notes.push("~/.agent-browser/config.json is ignored");
-  const inherited = Object.keys(process.env).filter((k) => k.startsWith("AGENT_BROWSER_"));
-  if (inherited.length) notes.push(`ignored: ${inherited.join(", ")}`);
+  const notes = ["every browser runs on a new, empty profile"];
+  if (abv) {
+    notes.push(
+      `own agent-browser config ${paths.agentBrowserConfig}, namespace ${namespaceFor(paths.home)}`,
+    );
+    if (await Bun.file(join(homedir(), ".agent-browser", "config.json")).exists())
+      notes.push("~/.agent-browser/config.json is ignored");
+    const inherited = Object.keys(process.env).filter((k) => k.startsWith("AGENT_BROWSER_"));
+    if (inherited.length) notes.push(`ignored: ${inherited.join(", ")}`);
+  }
   add("ok", "isolation", notes.join("; "));
 
-  if (abv && !older(abv, MIN_AGENT_BROWSER) && key) {
-    const b = new AgentBrowser({
-      configPath: paths.agentBrowserConfig,
-      key,
-      namespace: namespaceFor(paths.home),
-      cwd: paths.home,
-      bin,
-    });
-    const s = "mcpa-doctor";
+  const chrome = findChrome();
+  if (!chrome) add("fail", "chrome", NO_CHROME);
+  else {
+    const b = new ChromeBrowser({ key: key ?? "", bin: chrome });
     try {
-      await b.cmd(s, ["open", "about:blank"], { timeoutMs: 60_000 });
-      const ua = await b.evaluate<string>(s, "navigator.userAgent");
-      add(
-        "ok",
-        "chrome",
-        `Chrome ${/Chrome\/([\d.]+)/.exec(ua)?.[1] ?? "unknown"} starts headless`,
-      );
+      await b.cmd("doctor", ["open", "about:blank"]);
+      add("ok", "chrome", `Chrome ${await b.version()} starts headless (${chrome})`);
     } catch (e) {
-      add(
-        "fail",
-        "chrome",
-        `Chrome did not start (${e instanceof Error ? e.message : e}): run agent-browser install`,
-      );
+      add("fail", "chrome", `${chrome}: ${e instanceof Error ? e.message : e}`);
     } finally {
-      await b.close(s);
+      await b.close("doctor");
     }
   }
 

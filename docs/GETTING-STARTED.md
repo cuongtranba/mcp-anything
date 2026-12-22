@@ -12,7 +12,8 @@ Read [Safety](#6-safety-habits) once before you start. These tools act as **you*
 | You need | Install | Check |
 | --- | --- | --- |
 | [Bun](https://bun.sh) 1.5 or newer | `curl -fsSL https://bun.sh/install \| bash` | `bun --version` |
-| [agent-browser](https://github.com/vercel-labs/agent-browser) 0.37 or newer, and its Chrome | `npm i -g agent-browser && agent-browser install` | `agent-browser --version` |
+| Google Chrome (or Chromium, or Brave) | [google.com/chrome](https://www.google.com/chrome/) | it starts |
+| Only to build a site: [agent-browser](https://github.com/vercel-labs/agent-browser) 0.37 or newer | `npm i -g agent-browser` | `agent-browser --version` |
 | An MCP client with an agent | [Claude Code](https://docs.claude.com/en/docs/claude-code), Codex, Cursor or Claude Desktop | it starts |
 
 Then check everything in one go:
@@ -21,7 +22,7 @@ Then check everything in one go:
 bunx @cuongtran001/mcp-anything doctor
 ```
 
-Every line should start with `ok`. Each failing line says how to fix it (see [Troubleshooting](#5-troubleshooting)).
+Every line should start with `ok`. If you only use ready-made sites, ignore the agent-browser line. Each failing line says how to fix it (see [Troubleshooting](#5-troubleshooting)).
 
 ## 2. Path A: use a ready-made site
 
@@ -91,7 +92,7 @@ bun run compile
 ./dist/mcp-news-ycombinator-com install --client claude-code
 ```
 
-It runs only on the kind of machine you built it on, and still needs agent-browser. Compile again after the manifest changes, and run `install` again if you move the file.
+It runs only on the kind of machine you built it on, and needs only Chrome installed there. Compile again after the manifest changes, and run `install` again if you move the file.
 
 Options for `mcp-anything <url>`:
 
@@ -144,7 +145,8 @@ When a tool needs you to log in, it gives a login link. On the server's own mach
 | `RATE_LIMITED` | The site pushed back (HTTP 429 or a refused page). | Stop and wait 20–30 minutes. Don't retry in a loop. |
 | `OUTCOME_UNKNOWN` | A post, comment or delete may or may not have happened. | Check with a read tool before trying again, to avoid a double post. |
 | A tool is missing from your client | It is `unverified` or `failing`. | `sites`, then `eval`. |
-| `doctor`: agent-browser not found or too old | | `npm i -g agent-browser@latest && agent-browser install` |
+| `doctor`: no Chrome found | Tools run in an installed Chrome-based browser. | Install Google Chrome, or set `MCPA_CHROME_BIN` to the browser's executable. |
+| `doctor`: agent-browser not found or too old | Only building or repairing a site needs it. | `npm i -g agent-browser@latest` |
 | `doctor`: plaintext browser state | A login was saved without encryption. | Delete the file it names, then `login` again. |
 | `login --from dia` hangs | Dia is waiting for you to allow the debugging connection, or the screen is locked. | Unlock the screen and accept the prompt in Dia. |
 | A Google login import does not take | Google ignores imported cookies in some cases. | Use `login` with a window, or keep the tools read-only. |

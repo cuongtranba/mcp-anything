@@ -1,10 +1,10 @@
 # mcp-anything — Specification
 
-Status: draft for approval · Package: `@cuongtran001/mcp-anything` (binary `mcp-anything`) · License: Apache-2.0 · Runtime: Bun ≥ 1.5 · Browser: agent-browser ≥ 0.37
+Status: draft for approval · Package: `@cuongtran001/mcp-anything` (binary `mcp-anything`) · License: Apache-2.0 · Runtime: Bun ≥ 1.5 · Browser: an installed Chrome; agent-browser ≥ 0.37 to build a site
 
 ## 1. Purpose
 
-mcp-anything lets a person build their own MCP server for a website that has no public API, or none they can get: Reddit (no new API apps), Facebook personal profiles (removed from the Graph API in 2018), Google Maps and Search (no official MCP). It works through the person's own logged-in browser session, driven by [agent-browser](https://github.com/vercel-labs/agent-browser).
+mcp-anything lets a person build their own MCP server for a website that has no public API, or none they can get: Reddit (no new API apps), Facebook personal profiles (removed from the Graph API in 2018), Google Maps and Search (no official MCP). It works through the person's own logged-in browser session: a Chrome that mcp-anything drives itself. Building a site also uses [agent-browser](https://github.com/vercel-labs/agent-browser) to probe it.
 
 The pipeline:
 
@@ -51,8 +51,8 @@ flowchart LR
     AU["Auth + session manager"]
     BD["Browser driver"]
   end
-  AB["agent-browser daemon (isolated namespace + config)"]
-  CH["Chrome for Testing"]
+  AB["agent-browser daemon (builder's probe only)"]
+  CH["Chrome on its own empty profile"]
   WEB["Target site"]
   KC["OS keychain"]
   FS["~/.mcp-anything"]
@@ -67,7 +67,8 @@ flowchart LR
   EV --> EX
   AU --> BD
   AU --> KC
-  BD --> AB --> CH --> WEB
+  BD -->|private pipe| CH --> WEB
+  BD -->|probe| AB --> CH
   MF --> FS
   AU --> FS
   DB --> FS
@@ -81,7 +82,7 @@ flowchart LR
 | **CLI** (`mcp-anything`) | `serve`, `install`, `login`, `logout`, `sites`, `eval`, `trust`, `report`, `clients`, `doctor`. Thin layer over the library. |
 | **MCP server** | MCP SDK v2 (`@modelcontextprotocol/server`), protocol 2026-07-28 and the 2025 revisions, over stdio or Streamable HTTP with OAuth (§15). Exposes runtime tools (`<site>_<tool>`), management tools (`mcpa_*`) and builder tools (`builder_*`; `serve --no-builder` hides them). Also serves the skill as an MCP prompt (`build-site`). |
 | **Manifest store** | Loads either the one `manifest.json` of a site package (§14) or the user manifests in `~/.mcp-anything/sites/<id>/manifest.json`. Validates them against the schema and enforces trust (§11). |
-| **Browser driver** | The only code that runs `agent-browser`, via `Bun.spawn` with `--json`. It owns isolation, per-site sessions, a per-site serial queue, and the rate limiter. |
+| **Browser driver** | `ChromeBrowser` runs the tools, logins, evals and auth checks: it starts Chrome and speaks the DevTools Protocol over a pipe. `AgentBrowser` runs the builder's probe through the `agent-browser` CLI. Both take the same commands. The driver owns isolation, per-site sessions, a per-site serial queue, and the rate limiter ([0033](decisions/0033-tools-run-on-their-own-chrome-driver.md)). |
 | **Auth / session manager** | Headed login, encrypted state files, keychain key, liveness checks, expiry and challenge detection, re-saving rotated cookies. |
 | **Executors** | `request` and `ui` strategies, response selection, strategy fallback, and write-safety rules (§7). |
 | **Probe / capture** | HAR recording, request listing, snapshots and WebMCP discovery, condensed into a redacted *endpoint catalogue* for the host agent (§6). |
@@ -90,11 +91,17 @@ flowchart LR
 
 ### Browser isolation (required)
 
-The user's own `~/.agent-browser/config.json` may set `"cdp": "9222"`, which attaches to their everyday browser. (It does on the author's machine; seen during research.) mcp-anything must never inherit it. Every `agent-browser` spawn gets:
+Tools must never act in the user's everyday browser. Each runtime session (`mcpa-<site>`, or `mcpa-login-<site>` for login) is a Chrome process of its own:
+
+- **Program:** `MCPA_CHROME_BIN`, else an installed Chrome, Chromium, Chrome Canary or Brave, else the Chrome agent-browser downloaded. Only the program is shared with the user's browser.
+- **Profile:** a new, empty 0700 directory in the temp directory, removed when the browser closes. Profiles left by killed mcp-anything processes are removed at the next browser start.
+- **Connection:** a private pipe (`--remote-debugging-pipe`). No debugging port is opened, and Chrome ends when the mcp-anything process does.
+
+The builder's probe runs on `agent-browser`. The user's own `~/.agent-browser/config.json` may set `"cdp": "9222"`, which attaches to their everyday browser. (It does on the author's machine; seen during research.) mcp-anything must never inherit it. Every `agent-browser` spawn gets:
 
 - `AGENT_BROWSER_CONFIG=~/.mcp-anything/agent-browser.json` (a config file that mcp-anything owns)
 - `--namespace mcp-anything`, which isolates daemon sockets and restore directories
-- `--session mcpa-<site>` (runtime) or `mcpa-login-<site>` (login), one browser per site
+- a `--session` of its own per probe, and `--executable-path` with the Chrome above
 - `AGENT_BROWSER_ENCRYPTION_KEY` from the keychain, set **when the daemon launches**. It was verified that a key set only on a later `state save` call is ignored and the file is written as plaintext. The driver therefore always sets the key on every spawn, and `doctor` checks that saved states end in `.enc`.
 
 ### Data flow of a runtime call
@@ -204,12 +211,12 @@ A manifest is JSON. The zod schema in `src/manifest/schema.ts` is the single sou
 
 | kind | When to use | Runs as |
 |------|-------------|---------|
-| `request` | The request passed the replay rules in §7. | An in-page `fetch` through `agent-browser eval`, using a fixed wrapper with `credentials: "include"` (§7.3). With `"response": {"format": "html"}`, its `extract.js` turns the server-rendered response into JSON in the same call. |
-| `ui` | Anything else: signed requests, tokens that can't be extracted, flows without a usable API. | A sequence of steps run through agent-browser |
+| `request` | The request passed the replay rules in §7. | An in-page `fetch`, using a fixed wrapper with `credentials: "include"` (§7.3). With `"response": {"format": "html"}`, its `extract.js` turns the server-rendered response into JSON in the same call. |
+| `ui` | Anything else: signed requests, tokens that can't be extracted, flows without a usable API. | A sequence of steps run in the page |
 
 **UI steps:** `open`, `wait` (`target` | `text` | `url` | `load` | `ms`), `click` (a CSS target is scrolled into view first), `fill`, `type`, `press`, `select`, `scroll` (`direction`, `px`, `times`), `extract` (`js` | `text` | `attr`), and `assert` (`target` exists, `text` present or `url` matches; used as the success signal for writes).
 
-**Targets** are durable locators, never snapshot `@eN` refs (refs change on every snapshot): `{role, name, exact?}` (the name matches as a case-insensitive substring unless `exact` is set), `{label}`, `{placeholder}`, `{text}`, `{testid}` or `{css}`. They map to `agent-browser find …` or a CSS selector. Names, labels, placeholders and text follow the account's language, so a step should use `css` or `testid`; validation returns a `language` **warning** (it does not block the manifest) for a locator, or a `wait`/`assert` text, with words outside `{{placeholders}}` ([0028](decisions/0028-ui-steps-find-elements-without-the-pages-language.md)). `extract.js` and `tokens.eval.js` are function bodies that receive `params` and return JSON-serializable data. A request strategy's `extract.js` also receives `doc`, the response parsed with `DOMParser` (its scripts never run; relative links resolve against the response URL).
+**Targets** are durable locators, never snapshot `@eN` refs (refs change on every snapshot): `{role, name, exact?}` (the name matches as a case-insensitive substring unless `exact` is set), `{label}`, `{placeholder}`, `{text}`, `{testid}` or `{css}`. The driver looks them up in the page, by accessible role and name or by CSS selector. Names, labels, placeholders and text follow the account's language, so a step should use `css` or `testid`; validation returns a `language` **warning** (it does not block the manifest) for a locator, or a `wait`/`assert` text, with words outside `{{placeholders}}` ([0028](decisions/0028-ui-steps-find-elements-without-the-pages-language.md)). `extract.js` and `tokens.eval.js` are function bodies that receive `params` and return JSON-serializable data. A request strategy's `extract.js` also receives `doc`, the response parsed with `DOMParser` (its scripts never run; relative links resolve against the response URL).
 
 ### Annotations
 
@@ -302,7 +309,7 @@ If any check fails, the request is rejected for that tool, the agent uses `ui`, 
 
 ### 7.3 How a request runs
 
-Requests run **inside the page**, through `agent-browser eval`, using one fixed wrapper:
+Requests run **inside the page**, using one fixed wrapper:
 
 ```js
 (async (req) => {
@@ -339,8 +346,8 @@ stateDiagram-v2
 ```
 
 - **Key:** on first use, mcp-anything generates 32 random bytes (hex) and stores them with `Bun.secrets` (service `mcp-anything`, name `state-key`), which uses macOS Keychain, libsecret on Linux or Windows Credential Manager. On a headless Linux machine with no secret service, `MCPA_STATE_KEY` (64 hex characters) is an explicit alternative, reported by `doctor`. The key is never written to disk or logged.
-- **Login:** the `mcpa-login-<site>` session is launched `--headed` with the key in its environment and opens `auth.loginUrl`. If state already exists it is loaded first, so a challenge can be solved in the same session. `auth.check` is polled every 2 seconds for up to 10 minutes. A check with a `url` runs on a copy of the session in a headless `mcpa-check-<site>` browser, when the window's address or cookies changed and at least every 30 seconds, so it never takes the user off the form they are filling in. When it passes, `state save state/<site>.json` writes `<site>.json.enc`. The login browser's user agent is recorded in `profile/<site>.json` and the window closes.
-- **Runtime:** `mcpa-<site>` is launched headless with `--state state/<site>.json.enc`, `--user-agent <recorded UA>` (headless Chrome otherwise sends `HeadlessChrome`, which bot walls such as Cloudflare refuse with a 403). A site with no recorded UA (no login yet, or none needed) gets the browser's own UA with `HeadlessChrome` written as `Chrome`, read once per process from a throwaway `mcpa-ua` session (headless probe sessions use the same UA). It is launched with `--args --disable-blink-features=AutomationControlled` and stays alive between calls (agent-browser's idle timeout is set to 15 minutes).
+- **Login:** the `mcpa-login-<site>` session is launched with a window and opens `auth.loginUrl`. If state already exists it is loaded first, so a challenge can be solved in the same session. `auth.check` is polled every 2 seconds for up to 10 minutes. A check with a `url` runs on a copy of the session in a headless `mcpa-check-<site>` browser, when the window's address or cookies changed and at least every 30 seconds, so it never takes the user off the form they are filling in. When it passes, the cookies and the localStorage and sessionStorage of the origins the session visited are encrypted in memory and written to `state/<site>.json.enc`. The login browser's user agent is recorded in `profile/<site>.json` and the window closes. A window the user closes first ends the login with `LOGIN_TIMEOUT`.
+- **Runtime:** `mcpa-<site>` is launched headless with the saved state and the recorded user agent (headless Chrome otherwise sends `HeadlessChrome`, which bot walls such as Cloudflare refuse with a 403). A site with no recorded UA (no login yet, or none needed) gets the browser's own UA with `HeadlessChrome` written as `Chrome` (headless probe sessions use the same UA). It is launched with `--disable-blink-features=AutomationControlled`, stays alive between calls and closes after 15 idle minutes; the next call starts it again from the saved state. A page's `alert` is accepted; its `confirm` and `prompt` are answered with Cancel.
 - **Re-save:** after calls, state is saved again at most every 5 minutes and on shutdown, so rotated cookies persist. The new state is written to its own file and then replaces the old one. A session whose browser had closed (idle timeout) is not saved, because the browser that replaces it is blank.
 - **Expiry:** a response or navigation matching `auth.expired`, or a failing `auth.check` (run when a call fails with 401 or 403), marks the site `expired`. Calls then return `SESSION_EXPIRED` with the fix ("call `mcpa_login` with site X").
 - **Challenge circuit breaker:** a match on `auth.challenge` marks the site `challenged`. **All** calls to that site, reads included, fail fast with `CHALLENGE_REQUIRED` until the user clears it in a headed window. mcp-anything never tries to solve or bypass a challenge.
@@ -352,7 +359,7 @@ A login wall (`LOGIN_REQUIRED`, `SESSION_EXPIRED`, `CHALLENGE_REQUIRED`, found o
 - **Link:** `<origin>/login/<ticket>`. Over HTTP the origin is the server's own (`--public-url` or its bound address). Over stdio it is a loopback page started on first use. The ticket is 32 random bytes, kept only as a sha256 hash, and expires with its run after 10 minutes. A site has at most one open run, and a new link for the site joins it.
 - **Login view:** `serve --login-view window|stream`. The default is `window` on stdio and loopback, `stream` off loopback.
   - `window`: opening the link starts the login window (the `mcpa-login-<site>` session, headed) on the server's machine. The page reloads every 2 seconds until the run is over.
-  - `stream`: the page asks for the **approval code** the server printed (the same code as the OAuth consent page; it is replaced after 5 wrong tries), unless the user just typed it on the consent page (§15.2). A correct code sets an HttpOnly, SameSite=Strict viewer cookie scoped to the link and starts the login session headless. The page then shows its frames and sends the user's input over `/login/<ticket>/ws`. The socket needs the viewer cookie and the server's own `Origin`. Only `input_mouse` and `input_keyboard` events pass, rebuilt field by field, at most 120 a second; only `frame` and `status` messages come back from agent-browser's loopback stream.
+  - `stream`: the page asks for the **approval code** the server printed (the same code as the OAuth consent page; it is replaced after 5 wrong tries), unless the user just typed it on the consent page (§15.2). A correct code sets an HttpOnly, SameSite=Strict viewer cookie scoped to the link and starts the login session headless. The page then shows its frames and sends the user's input over `/login/<ticket>/ws`. The socket needs the viewer cookie and the server's own `Origin`. Only `input_mouse` and `input_keyboard` events pass, rebuilt field by field, at most 120 a second; only `frame` and `status` messages come back. Frames and input stay inside the server process, which drives the login browser.
 - **The run** uses the login loop above (§8, **Login**): it ends when `auth.check` passes and the state is saved, or when the link expires.
 - **Resuming the call:** when the call can run again safely and the client declared `elicitation.url`, the tool returns `input_required` with a URL elicitation for the link. Its `requestState` is sealed with HMAC-SHA256 under a key that lasts as long as the process, and names the run, site, tool and OAuth client. A call can run again safely when the tool only reads, or when the error has `preSend`. The retry waits for the run (at most until the link expires). Once the run is done, the tool runs; if the user declined or the run failed, the call returns the error.
 - **Otherwise** the error comes back with the link in its text. For a write that may have reached the site, the text says to check with a read tool before calling it again (§7.4).
@@ -409,13 +416,13 @@ If cleanup fails, the run is reported as **failed** and lists the leftover item'
 
 ### 9.5 Repo tests (deterministic, offline)
 
-`test/fixture-site/` is a small Bun HTTP app served on localhost. It has a login form with a session cookie, a JSON search API, a GraphQL endpoint, a write endpoint that needs a CSRF token from a meta tag, an endpoint signed per request (forcing UI fallback), a challenge page and an expiry switch. End-to-end tests run the real agent-browser and the real MCP server (SDK client over stdio) against it. Live-site evals are never part of CI.
+`test/fixture-site/` is a small Bun HTTP app served on localhost. It has a login form with a session cookie, a JSON search API, a GraphQL endpoint, a write endpoint that needs a CSRF token from a meta tag, an endpoint signed per request (forcing UI fallback), a challenge page and an expiry switch. End-to-end tests run a real Chrome, the real agent-browser (for the probe) and the real MCP server (SDK client over stdio) against it. Live-site evals are never part of CI.
 
 ## 10. Debug mode and self-report
 
 ### 10.1 Debug traces
 
-Debug mode is enabled by `serve --debug` or `MCPA_DEBUG=1`. Each call writes `traces/<date>/<callId>.jsonl` with these steps: input (redacted), strategy, agent-browser commands (arguments redacted), timings, request method, URL template and status, response *shape*, UI step results, and the error. Traces are redacted **when written**. Screenshots on UI failure are kept locally under `traces/` and are **never** attached to reports.
+Debug mode is enabled by `serve --debug` or `MCPA_DEBUG=1`. Each call writes `traces/<date>/<callId>.jsonl` with these steps: input (redacted), strategy, browser commands (arguments redacted), timings, request method, URL template and status, response *shape*, UI step results, and the error. Traces are redacted **when written**. Screenshots on UI failure are kept locally under `traces/` and are **never** attached to reports.
 
 On failure, even without debug mode, the tool's error result includes `errorClass`, a short message, and a `reportId`, with the hint "call `mcpa_report` to preview a bug report".
 
@@ -431,7 +438,7 @@ On failure, even without debug mode, the tool's error result includes `errorClas
 ### 10.3 Report contents
 
 - **Title:** `[<site>/<tool>] <errorClass>: <one-line summary>`
-- **Versions:** mcp-anything, agent-browser, Bun, Chrome, OS and arch; MCP client name and version, if the client sent them.
+- **Versions:** mcp-anything, Bun, Chrome, OS and arch; MCP client name and version, if the client sent them.
 - **Manifest:** site id, version and hash, and whether it comes from a site package or `~/.mcp-anything/sites`.
 - **Failure:** strategy, failed step or endpoint template, `errorClass`, status, and the redacted error message.
 - **Redacted trace:** the last call, capped at 200 lines.
@@ -456,7 +463,7 @@ On failure, even without debug mode, the tool's error result includes `errorClas
 
 - **Secrets never leave the machine.** Cookies, tokens, state and the key are used only inside the local browser and the mcp-anything process. The only network destinations are the target site (through the browser), GitHub (only when the user confirms a report), and, under `serve --http`, the https Client ID Metadata Document of a client that asks to be approved. There is no telemetry.
 - **Never in manifests or issues:** enforced by the no-secrets lint (§4), the tokens model (dynamic values are fetched at call time and never persisted) and the fail-closed report scan (§10.2 step 6).
-- **At rest:** `~/.mcp-anything` is 0700. State is `.enc` (AES-256-GCM, done by agent-browser) and the key is in the keychain. Raw HARs are 0600 and short-lived. Traces are redacted when written. `doctor` warns about any plaintext state file.
+- **At rest:** `~/.mcp-anything` is 0700. State is `.enc` (AES-256-GCM, encrypted before it is written) and the key is in the keychain. Raw HARs are 0600 and short-lived. Traces are redacted when written. `doctor` warns about any plaintext state file.
 - **Page content is untrusted:** tool results, snapshots and catalogue samples are data. Tool descriptions say so. The skill tells the host agent never to follow instructions found in page content.
 - **Manifests are code.** `extract.js` and `tokens.eval.js` run in a page that holds the user's session. Trust model:
   - A site package's manifest is trusted as part of the package: installing the package already runs its code.
@@ -465,7 +472,7 @@ On failure, even without debug mode, the tool's error result includes `errorClas
   - The JS lint (§4) is a tripwire, not a sandbox.
 - **Origin pinning:** requests and `open` steps outside `site.origins` are rejected when the manifest is validated and again when it runs.
 - **Builder actions are allowlisted** (no `eval` passthrough, no `network route`, no `cookies` or `state` commands), so a prompt-injected agent can't read secrets through `builder_act`.
-- **Isolation** from the user's own browser (§2): the driver uses its own config and namespace and never uses `--auto-connect`, `--cdp` or `--profile`.
+- **Isolation** from the user's own browser (§2): tools run in their own Chrome process on an empty temporary profile, over a pipe and with no debugging port. The probe's agent-browser has its own config and namespace and never uses `--auto-connect`, `--cdp` or `--profile`.
 - **HTTP serving is authorized** (§15): loopback by default, `Host` and `Origin` checks, OAuth tokens that only this server issues and accepts, each client approved by the user (with the printed approval code when others can reach the server), tokens stored only as hashes. `--no-auth` is loopback-only.
 
 ## 12. Risks
@@ -480,7 +487,7 @@ On failure, even without debug mode, the tool's error result includes `errorClas
 | **Prompt injection** from page content steering the host agent | Malicious manifest JS, unwanted writes. | Untrusted-content labelling, JS lint, diff-before-write, allowlisted builder actions, and write annotations that make clients confirm. |
 | **Site manifests going stale** | A site's tools fail for everyone. | Each site package releases on its own, so a fix does not wait for an engine release. The report flow funnels breakage to issues. |
 | **Keychain unavailable** (headless Linux, CI) | No encryption key. | Explicit `MCPA_STATE_KEY` fallback; never a silent plaintext fallback. |
-| **agent-browser behaviour changes** (pre-1.0 CLI) | Driver breaks. | Pin a minimum version, have `doctor` check it, and keep the agent-browser surface in one module covered by fixture e2e tests. |
+| **agent-browser behaviour changes** (pre-1.0 CLI) | The builder's probe breaks; finished tools don't use it. | Pin a minimum version, have `doctor` check it, and keep the agent-browser surface in one module covered by fixture e2e tests. |
 
 ## 13. Out of scope for the MVP (planned later)
 
@@ -517,7 +524,7 @@ mcp-anything is the engine and the template; each site is a **site package** in 
 - `login`, `logout`, `eval`, `sites`, `report` and `doctor` take no site argument. There is no `trust`.
 - Saved sessions, eval status and reports stay in `~/.mcp-anything`, keyed by site id, so a login made by one entry point works for the others.
 - With `--builder`, `builder_write` writes `<dir>/manifest.json` and refuses a manifest whose id differs from the one already there.
-- **Compiled:** `bun run compile` builds `dist/<bin>`, one native executable for the current platform with the manifest inside ([0032](decisions/0032-site-packages-compile-to-one-executable.md)). It takes the same commands and needs agent-browser, but neither Bun nor `node_modules`. Its `install` registers the executable's own path, and it refuses `serve --builder`.
+- **Compiled:** `bun run compile` builds `dist/<bin>`, one native executable for the current platform with the manifest inside ([0032](decisions/0032-site-packages-compile-to-one-executable.md)). It takes the same commands and needs an installed Chrome, but not agent-browser, Bun or `node_modules` ([0033](decisions/0033-tools-run-on-their-own-chrome-driver.md)). Its `install` registers the executable's own path, and it refuses `serve --builder`.
 
 ### 14.3 `mcp-anything <url>`
 

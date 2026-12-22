@@ -6,6 +6,7 @@ import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { PACKAGE_NAME } from "../src/index.ts";
 import { TEST_KEY } from "./e2e-env.ts";
+import { type Fixture, startFixture } from "./fixture-site/server.ts";
 import { clone, fixtureManifest } from "./helpers.ts";
 import { cli } from "./mcp-client.ts";
 
@@ -14,13 +15,20 @@ let root: string;
 let home: string;
 let pkg: string;
 const clients: Client[] = [];
+let fixture: Fixture | undefined;
+/** A machine that has no agent-browser. */
+const NO_AGENT_BROWSER = { MCPA_AGENT_BROWSER_BIN: "/nonexistent/agent-browser" };
 
 /** The site package's own bin, the way `bunx mcp-example-com …` runs it. */
 const source = () => ["bun", join(pkg, "bin", "serve.ts")];
 
-async function pkgCli(args: string[], command = source()): Promise<{ code: number; out: string }> {
+async function pkgCli(
+  args: string[],
+  command = source(),
+  extraEnv: Record<string, string> = {},
+): Promise<{ code: number; out: string }> {
   const proc = Bun.spawn([...command, ...args], {
-    env: { ...process.env, MCPA_HOME: home, MCPA_STATE_KEY: TEST_KEY },
+    env: { ...process.env, MCPA_HOME: home, MCPA_STATE_KEY: TEST_KEY, ...extraEnv },
     stdout: "pipe",
     stderr: "pipe",
     stdin: "ignore",
@@ -29,7 +37,11 @@ async function pkgCli(args: string[], command = source()): Promise<{ code: numbe
   return { code: await proc.exited, out };
 }
 
-async function pkgServer(args: string[], command = source()): Promise<Client> {
+async function pkgServer(
+  args: string[],
+  command = source(),
+  extraEnv: Record<string, string> = {},
+): Promise<Client> {
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(process.env)) if (v !== undefined) env[k] = v;
   const client = new Client({ name: "mcpa-test", version: "0.0.0" });
@@ -37,7 +49,7 @@ async function pkgServer(args: string[], command = source()): Promise<Client> {
     new StdioClientTransport({
       command: command[0] as string,
       args: [...command.slice(1), "serve", ...args],
-      env: { ...env, MCPA_HOME: home, MCPA_STATE_KEY: TEST_KEY },
+      env: { ...env, MCPA_HOME: home, MCPA_STATE_KEY: TEST_KEY, ...extraEnv },
       stderr: "pipe",
     }),
   );
@@ -54,6 +66,7 @@ beforeAll(async () => {
 });
 afterAll(async () => {
   for (const c of clients) await c.close().catch(() => undefined);
+  fixture?.stop();
   await rm(root, { recursive: true, force: true });
 });
 
@@ -136,7 +149,34 @@ describe("mcp-anything <url>", () => {
     );
   });
 
-  test("a compiled site package serves and installs itself without its folder", async () => {
+  test("a compiled site package runs its tools and installs itself with no agent-browser, Bun project or folder", async () => {
+    fixture = startFixture();
+    const origin = fixture.otherOrigin;
+    await Bun.write(
+      join(pkg, "manifest.json"),
+      JSON.stringify({
+        manifestVersion: 1,
+        site: {
+          id: "example-com",
+          name: "Status",
+          version: "0.1.0",
+          origins: [origin],
+          startUrl: origin,
+        },
+        tools: [
+          {
+            name: "status",
+            description: "Read the site's status",
+            effect: "read",
+            input: { type: "object" },
+            output: { type: "object", required: ["status"] },
+            strategies: [
+              { kind: "request", request: { method: "GET", url: `${origin}/v1/status` } },
+            ],
+          },
+        ],
+      }),
+    );
     const build = Bun.spawn(["bun", "run", "compile"], {
       cwd: pkg,
       stdout: "pipe",
@@ -151,7 +191,11 @@ describe("mcp-anything <url>", () => {
     await rename(join(pkg, "dist", "mcp-example-com"), exe);
     await rm(pkg, { recursive: true });
 
-    expect(await names(await pkgServer([], [exe]))).toContain("example_com_search_notes");
+    const c = await pkgServer([], [exe], NO_AGENT_BROWSER);
+    const called = await c.callTool({ name: "example_com_status", arguments: {} });
+    expect(called.structuredContent).toEqual({ status: "ok" });
+    const doctor = await pkgCli(["doctor"], [exe], NO_AGENT_BROWSER);
+    expect(doctor.code, doctor.out).toBe(0);
     // The client must start the executable: bunx would need Bun and a published package.
     const r = await pkgCli(["install", "--client", "print"], [exe]);
     expect(r.out).toContain(

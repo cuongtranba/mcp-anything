@@ -9,7 +9,7 @@ bunx @cuongtran001/mcp-anything https://web.com
 That one command creates a **site package** for the site (`./mcp-web-com`) and opens your agent (Claude Code or Codex) in it. Your agent probes the site with mcp-anything's builder tools, writes the site's manifest and proves each tool with evals. The result is a small repo that anyone can install as its own MCP server: `bunx mcp-web-com install --client claude-code`.
 
 - Reddit no longer creates new API apps, Facebook removed personal-profile access from its API in 2018, and Google has no official Search or Maps MCP. mcp-anything reaches sites like these the way you do: through the website.
-- It drives the site with [agent-browser](https://github.com/vercel-labs/agent-browser), replays the site's own requests when they are stable, and falls back to driving the UI when they are not.
+- It runs the site in your installed Chrome, on a separate empty profile, replays the site's own requests when they are stable, and falls back to driving the UI when they are not.
 - Your own agent does the thinking through mcp-anything's *builder* tools and skill. No LLM API key is needed.
 
 > **New here?** Follow [docs/GETTING-STARTED.md](docs/GETTING-STARTED.md): install, use a ready-made site, or build your own, with troubleshooting.
@@ -34,7 +34,8 @@ Your cookies and tokens never leave your machine. The browser state is stored en
 ## Requirements
 
 - [Bun](https://bun.sh) ≥ 1.5
-- [agent-browser](https://github.com/vercel-labs/agent-browser) ≥ 0.37 (`npm i -g agent-browser && agent-browser install`)
+- Google Chrome, or another Chromium-based browser (`MCPA_CHROME_BIN` names one it does not find)
+- Only to build or repair a site: [agent-browser](https://github.com/vercel-labs/agent-browser) ≥ 0.37 (`npm i -g agent-browser`)
 
 ## Site packages
 
@@ -85,7 +86,7 @@ bunx @cuongtran001/mcp-anything doctor
 | `serve [--all] [--no-builder] [--debug]` | The MCP server (stdio). `--debug` writes redacted traces to `~/.mcp-anything/traces`. |
 | `serve --http [--port 7331] [--host …] [--public-url https://…] [--login-view window\|stream]` | The same server over MCP Streamable HTTP at `/mcp`, with OAuth: each client signs in, and you allow it in the browser. Login links show the login page live in the browser when the server runs elsewhere (`stream`). |
 | `clients [revoke <id>\|all]` | List the HTTP clients you approved, or revoke their access. |
-| `install --client …` / `doctor` | Set up a client / check agent-browser, Chrome, the keychain and saved state. |
+| `install --client …` / `doctor` | Set up a client / check Chrome, agent-browser, the keychain and saved state. |
 | `login` / `logout <site>` | Save or delete a site's encrypted session. |
 | `trust <site>` | Review a user manifest's origins, write tools and page scripts, then trust it. |
 | `eval <site> [--tools a,b] [--writes] [--drift]` | Run evals and update tool status. |

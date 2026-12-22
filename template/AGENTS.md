@@ -14,6 +14,8 @@ This repository is an [mcp-anything](https://github.com/cuongtranba/mcp-anything
 
 Follow `.claude/skills/mcp-anything/SKILL.md` with the builder tools of the `%%bin%%` MCP server (`builder_probe_start`, `builder_act`, `builder_probe_stop`, `builder_try_request`, `builder_try_ui`, `builder_validate`, `builder_write`, `builder_eval`). `builder_write` writes `manifest.json` in this folder.
 
+The builder's probe needs [agent-browser](https://github.com/vercel-labs/agent-browser) ≥ 0.37 (`npm i -g agent-browser`). Running the finished tools needs only Chrome.
+
 Commands, run from this folder:
 
 ```sh

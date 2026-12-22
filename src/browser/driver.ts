@@ -1,4 +1,7 @@
 import { McpaError } from "../errors.ts";
+import { connectCdp, replaceCookies } from "./cdp.ts";
+import { findChrome } from "./chrome.ts";
+import type { CdpCookie } from "./state-file.ts";
 
 export interface LaunchOptions {
   headed?: boolean;
@@ -21,7 +24,7 @@ export interface DriverOptions {
   cwd: string;
 }
 
-/** One agent-browser command, as seen by an observer (no launch flags). */
+/** One browser command, as seen by an observer (no launch flags). */
 export interface CommandEvent {
   args: string[];
   ms: number;
@@ -34,6 +37,25 @@ export interface CmdOptions {
   stdin?: string;
   /** false: fail when the session's browser had closed, instead of running the command in a new one. */
   relaunch?: boolean;
+}
+
+/**
+ * What drives a browser session. ChromeBrowser runs the tools; AgentBrowser runs the builder's
+ * probe, which needs its network recording and snapshots. A command is the same words for both.
+ */
+export interface BrowserDriver {
+  /** Options for the session's next browser start. */
+  setLaunch(session: string, launch: LaunchOptions): void;
+  hasLaunch(session: string): boolean;
+  /** See every command sent to a session until the returned function is called. */
+  observe(session: string, fn: (e: CommandEvent) => void): () => void;
+  cmd<T = Record<string, unknown>>(session: string, args: string[], o?: CmdOptions): Promise<T>;
+  /** Evaluate a JavaScript expression in the page (async values are awaited). */
+  evaluate<T = unknown>(session: string, expression: string, o?: CmdOptions): Promise<T>;
+  url(session: string): Promise<string>;
+  /** Replace the session's cookies with the given ones. */
+  setCookies(session: string, cookies: CdpCookie[]): Promise<void>;
+  close(session: string): Promise<void>;
 }
 
 /** The env every agent-browser spawn gets: inherited AGENT_BROWSER_* settings are dropped. */
@@ -51,6 +73,11 @@ function isolatedEnv(o: DriverOptions): Record<string, string> {
 
 function launchFlags(l: LaunchOptions): string[] {
   const f: string[] = [];
+  // The Chrome the tools run in, so what a probe sees is what a tool gets. A flag, not
+  // AGENT_BROWSER_EXECUTABLE_PATH: with that set, agent-browser takes every later command for a
+  // different launch and restarts the browser without its saved login.
+  const chrome = findChrome();
+  if (chrome) f.push("--executable-path", chrome);
   if (l.headed) f.push("--headed");
   if (l.state) f.push("--state", l.state);
   if (l.userAgent) f.push("--user-agent", l.userAgent);
@@ -62,7 +89,7 @@ function launchFlags(l: LaunchOptions): string[] {
  * The only code that runs agent-browser. Launch flags are repeated on every command of a
  * session because agent-browser relaunches the browser when a command's launch flags differ.
  */
-export class AgentBrowser {
+export class AgentBrowser implements BrowserDriver {
   private readonly launches = new Map<string, { flags: string[]; launched: boolean }>();
   private readonly observers = new Map<string, (e: CommandEvent) => void>();
   private readonly env: Record<string, string>;
@@ -175,8 +202,13 @@ export class AgentBrowser {
     name: string,
     o: CmdOptions,
   ): Promise<T> {
-    const argv = [this.opts.bin ?? "agent-browser", "--json", ...args];
-    const proc = Bun.spawn(argv, {
+    const bin = Bun.which(this.opts.bin ?? "agent-browser");
+    if (!bin)
+      throw new McpaError(
+        "BROWSER_ERROR",
+        "agent-browser not found: building or repairing a site needs it (npm i -g agent-browser); finished tools do not",
+      );
+    const proc = Bun.spawn([bin, "--json", ...args], {
       cwd: this.opts.cwd,
       env: { ...this.env, AGENT_BROWSER_SESSION: session },
       stdin: o.stdin !== undefined ? new Blob([o.stdin]) : "ignore",
@@ -222,6 +254,18 @@ export class AgentBrowser {
 
   async url(session: string): Promise<string> {
     return (await this.cmd<{ url: string }>(session, ["get", "url"])).url;
+  }
+
+  /** Through the session browser's own CDP endpoint, so no cookie value is on a command line. */
+  async setCookies(session: string, cookies: CdpCookie[]): Promise<void> {
+    const { cdpUrl } = await this.cmd<{ cdpUrl?: string }>(session, ["get", "cdp-url"]);
+    if (!cdpUrl) throw new McpaError("BROWSER_ERROR", "agent-browser did not report a CDP URL");
+    const cdp = await connectCdp(cdpUrl);
+    try {
+      await replaceCookies(cdp, cookies);
+    } finally {
+      cdp.close();
+    }
   }
 
   async close(session: string): Promise<void> {

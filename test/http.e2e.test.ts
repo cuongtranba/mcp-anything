@@ -4,7 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
-import { AgentBrowser, ensureHome, namespaceFor, pathsFor } from "../src/index.ts";
+import { ChromeBrowser } from "../src/index.ts";
 import { TEST_KEY, waitFor } from "./e2e-env.ts";
 import { fixtureManifest } from "./helpers.ts";
 import { authorize, connect, consent, type Running, startHttp } from "./http-env.ts";
@@ -94,14 +94,7 @@ describe("serve --http", () => {
       },
     });
     const redirect = `http://127.0.0.1:${callback.port}/callback`;
-    const paths = pathsFor(home);
-    await ensureHome(paths);
-    const browser = new AgentBrowser({
-      configPath: paths.agentBrowserConfig,
-      key: TEST_KEY,
-      namespace: namespaceFor(home),
-      cwd: home,
-    });
+    const browser = new ChromeBrowser({ key: TEST_KEY });
     const session = "http-consent";
     try {
       const reg = await fetch(`${s.base}/register`, {

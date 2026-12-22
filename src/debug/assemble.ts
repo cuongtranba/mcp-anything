@@ -1,4 +1,5 @@
 import { arch, platform, release } from "node:os";
+import { readState } from "../browser/state-file.ts";
 import { McpaError } from "../errors.ts";
 import { findSecrets } from "../redact.ts";
 import type { Runtime } from "../runtime.ts";
@@ -19,17 +20,11 @@ export interface PreparedReport {
   comment: string;
 }
 
-async function versions(
-  rt: Runtime,
-  siteId: string,
-  client?: ClientInfo,
-): Promise<[string, string][]> {
-  const ua = (await rt.sessions.profile(siteId)).userAgent ?? "";
+async function versions(rt: Runtime, client?: ClientInfo): Promise<[string, string][]> {
   return [
     ["mcp-anything", VERSION],
-    ["agent-browser", await rt.browser.version().catch(() => "unknown")],
     ["Bun", Bun.version],
-    ["Chrome", /Chrome\/([\d.]+)/.exec(ua)?.[1] ?? "unknown"],
+    ["Chrome", await rt.browser.version().catch(() => "unknown")],
     ["OS", `${platform()} ${release()} ${arch()}`],
     ...(client ? ([["MCP client", `${client.name} ${client.version}`]] as [string, string][]) : []),
   ];
@@ -44,29 +39,22 @@ const fence = (lang: string, text: string) => `\`\`\`${lang}\n${text}\n\`\`\``;
 
 /**
  * Values that must never appear in anything that leaves the machine: the site's live cookies (from
- * the running session and from the saved state, decrypted only inside the browser), cached tokens
- * and the state key.
+ * the running session and from the saved state, decrypted only in memory), cached tokens and the
+ * state key.
  */
 export async function liveSecrets(rt: Runtime, siteId: string): Promise<string[]> {
   const out = new Set<string>([rt.stateKey, ...rt.executor.tokenValues(siteId)]);
-  const sessions = [rt.sessions.runtimeSession(siteId)].filter((s) => rt.browser.hasLaunch(s));
-  const scan = `${rt.sessions.runtimeSession(siteId)}-scan`;
-  if (await rt.sessions.hasState(siteId)) {
-    rt.browser.setLaunch(scan, { state: rt.sessions.encryptedStateFile(siteId) });
-    sessions.push(scan);
-  }
   try {
-    for (const s of sessions) {
-      const data = await rt.browser.cmd<{ cookies: { value: string }[] }>(s, ["cookies"]);
-      for (const c of data.cookies) out.add(c.value);
-    }
+    const live = await rt.browser.runningCookies(rt.sessions.runtimeSession(siteId));
+    const saved = (await rt.sessions.hasState(siteId))
+      ? (await readState(rt.sessions.encryptedStateFile(siteId), rt.stateKey)).cookies
+      : [];
+    for (const c of [...live, ...saved]) out.add(c.value);
   } catch (e) {
     throw new McpaError(
       "REPORT_BLOCKED",
       `could not read the live cookies to check the report for secrets (${e instanceof Error ? e.message : e}); not shown`,
     );
-  } finally {
-    if (sessions.includes(scan)) await rt.browser.close(scan);
   }
   return [...out].filter((v) => v.length >= 8);
 }
@@ -86,7 +74,7 @@ export async function prepareReport(
   const f = rec.failure;
   const summary = (f.message.split("\n")[0] ?? "").slice(0, 100);
   const title = `[${rec.site.id}/${rec.tool}] ${f.errorClass}: ${summary}`;
-  const vs = await versions(rt, rec.site.id, client);
+  const vs = await versions(rt, client);
   const versionTable = [
     "| Component | Version |",
     "| --- | --- |",

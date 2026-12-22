@@ -1,4 +1,5 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import type { PageStream } from "../browser/chrome-driver.ts";
 import { McpaError } from "../errors.ts";
 import type { Manifest } from "../manifest/schema.ts";
 import { sha256 } from "../util/hash.ts";
@@ -23,8 +24,8 @@ export interface LoginRun {
   expiresAt: number;
   error?: McpaError;
   profile?: SiteProfile;
-  /** Loopback port of the login browser's page stream (stream view, once running). */
-  streamPort?: number;
+  /** The login browser's page, live (stream view, once running). */
+  page?: PageStream;
   /** sha256 of the viewer key given to the browser that entered the approval code (stream view). */
   viewerKeyHash?: string;
   /** Settles when the run is done, failed or expired. */
@@ -129,8 +130,8 @@ export class LoginRuns {
         signal: r.abort.signal,
         ...(r.view === "stream"
           ? {
-              onStream: (port: number) => {
-                r.streamPort = port;
+              onStream: (page: PageStream) => {
+                r.page = page;
               },
             }
           : {}),

@@ -4,7 +4,7 @@ Instructions for any coding agent (Claude Code, Codex, Cursor, Gemini, Copilot) 
 
 ## What this is
 
-mcp-anything turns a website into an MCP server that works through the user's own logged-in browser session, driven by [agent-browser](https://github.com/vercel-labs/agent-browser). This repo is the **engine, CLI, builder tools and template**. Each site lives in its own repo, a **site package**: a `manifest.json` plus a one-line bin that calls `runSite` (`cuongtranba/mcp-reddit`, `mcp-facebook`, `mcp-google-maps`).
+mcp-anything turns a website into an MCP server that works through the user's own logged-in browser session. Tools run in the installed Chrome through mcp-anything's own driver; only the builder's probe uses [agent-browser](https://github.com/vercel-labs/agent-browser). This repo is the **engine, CLI, builder tools and template**. Each site lives in its own repo, a **site package**: a `manifest.json` plus a one-line bin that calls `runSite` (`cuongtranba/mcp-reddit`, `mcp-facebook`, `mcp-google-maps`).
 
 - `mcp-anything <url>` copies `template/` into `./mcp-<site>` and opens the user's agent there.
 - That agent follows `skill/SKILL.md` with the `builder_*` MCP tools to probe the site and write the manifest.
@@ -28,11 +28,11 @@ mcp-anything turns a website into an MCP server that works through the user's ow
 
 ```sh
 bun install
-bun run check            # the gate: biome check + tsc --noEmit + bun test (needs agent-browser ≥ 0.37)
+bun run check            # the gate: biome check + tsc --noEmit + bun test (needs Chrome and agent-browser ≥ 0.37)
 bun test test/<file>     # one test file
 bun run smoke            # pack the tarball, serve it with bunx, scaffold a site package from it
 bun run schema           # regenerate schema/manifest.schema.json after changing src/manifest/schema.ts
-bun run bench            # performance scenarios on the fixture site; fails when agent-browser command counts differ from bench/baseline.json
+bun run bench            # performance scenarios on the fixture site; fails when browser command counts differ from bench/baseline.json
 bun run bench:update     # rewrite bench/baseline.json after an intended count change (say why in the commit)
 bun run bench:ab origin/main   # timing gate: HEAD against a base commit on this machine (CI runs it as the perf job)
 bun run bench:locators   # report only: locator kinds, locale replay and snapshot refs after re-renders (--src DIR for another engine)
@@ -49,7 +49,8 @@ Gate on the real exit code. Never pipe `bun run check` through `tail` or `head` 
 | `MCPA_HOME` | State directory (default `~/.mcp-anything`). **Set it to a temp dir when experimenting with `bun src/cli.ts`**: the default holds the owner's real logins and eval status. |
 | `MCPA_STATE_KEY` | 64-hex state key instead of the OS keychain (tests and headless Linux use it). |
 | `MCPA_DEBUG=1` | Same as `serve --debug`: redacted traces in `$MCPA_HOME/traces`. |
-| `MCPA_AGENT_BROWSER_BIN` | agent-browser binary to use (tests point it at a fake old version). |
+| `MCPA_CHROME_BIN` | Chrome-based browser to run tools in, instead of the first one found. |
+| `MCPA_AGENT_BROWSER_BIN` | agent-browser binary for the builder's probe (tests point it at a fake old version). |
 | `MCPA_GH_BIN` | `gh` binary used for filing reports (tests use a fake script, so no real issue is filed). |
 
 ## Map
@@ -61,7 +62,7 @@ Gate on the real exit code. Never pipe `bun run check` through `tail` or `head` 
 | `src/scaffold.ts`, `template/` | `mcp-anything <url>`: site id from the host, template copy, agent launch. |
 | `src/manifest/` | zod schema (the single source of truth), `{{placeholder}}` templates, the `select` path language, semantic validation and lints, the store (one site dir, or `~/.mcp-anything/sites`). |
 | `src/exec/` | Executors: in-page `request`, `ui` steps, tokens, fallback and write safety, expiry/challenge/pushback signals. |
-| `src/browser/` | The only code that spawns `agent-browser`: isolation, per-site sessions and queue, rate limiter. |
+| `src/browser/` | The only code that starts a browser: `ChromeBrowser` (tools, logins, evals) and `AgentBrowser` (the builder's probe), isolation, the encrypted state file, the rate limiter ([0033](docs/decisions/0033-tools-run-on-their-own-chrome-driver.md)). |
 | `src/auth/` | Keychain key, encrypted state, headed login, login import from Dia/Chrome, auth checks. |
 | `src/probe/` | HAR capture and the redacted endpoint catalogue. |
 | `src/server/` | The MCP server (SDK v2): site tools, `mcpa_*` management tools, `builder_*` tools, `build-site` prompt; `http.ts` serves it over Streamable HTTP, `oauth.ts` is its OAuth 2.1 authorization server. |
@@ -78,7 +79,7 @@ Gate on the real exit code. Never pipe `bun run check` through `tail` or `head` 
 Each links the ADR that records it. Breaking one needs a new ADR and the owner's OK first.
 
 1. **Secrets never leave the machine.** No cookie, token, key, username or id in manifests, traces, reports, logs or test output. Redaction fails closed: a report that still contains a live secret is blocked, never "fixed and sent". ([0005](docs/decisions/0005-redacted-reports-filed-only-after-confirmation.md))
-2. **Browser isolation.** The driver uses its own agent-browser config and namespace. Never `--cdp`, `--auto-connect` or `--profile` (`auth/import.ts` reads cookies from the user's browser once and is the only exception). ([0010](docs/decisions/0010-browser-isolation.md), [0016](docs/decisions/0016-login-import-from-a-signed-in-browser.md))
+2. **Browser isolation.** Tools run in their own Chrome process on an empty temporary profile, over a pipe: never the user's profile, never a debugging port. The probe's agent-browser gets its own config and namespace. Never `--cdp`, `--auto-connect` or `--profile` (`auth/import.ts` reads cookies from the user's browser once and is the only exception). ([0010](docs/decisions/0010-browser-isolation.md), [0033](docs/decisions/0033-tools-run-on-their-own-chrome-driver.md), [0016](docs/decisions/0016-login-import-from-a-signed-in-browser.md))
 3. **Write safety.** No fallback after a step marked `submits`. Ambiguous writes return `OUTCOME_UNKNOWN`. Site pushback returns `RATE_LIMITED` and stops. ([0011](docs/decisions/0011-writes-never-fall-back-after-a-possible-send.md), [0017](docs/decisions/0017-site-pushback-stops-the-call.md))
 4. **Nothing is filed without confirmation.** Filing needs the `confirmToken` of the exact previewed body. ([0005](docs/decisions/0005-redacted-reports-filed-only-after-confirmation.md))
 5. **Manifests are code.** Page scripts may not use fetch, XHR, cookies or storage (JS tripwire lint). Manifests in `~/.mcp-anything/sites` are served only after `trust`; a site package's own manifest is trusted. ([0013](docs/decisions/0013-manifests-are-code-trust-before-serve.md))
@@ -89,7 +90,7 @@ Each links the ADR that records it. Breaking one needs a new ADR and the owner's
 ## Tests
 
 - Test shipped promises only: manifest contract, injection-safe templates, secret handling, write safety, auth lifecycle, eval status, report redaction and dedupe, the site-package and scaffold flow. Name the realistic bug a new test catches, or don't add it.
-- **No mocks** (`mock`, `spyOn`, patched globals). Use the real agent-browser, the fixture site, the real MCP SDK client over stdio (`test/mcp-client.ts`) and real subprocesses. Fakes are allowed when they are real programs (the fake `gh` script in the report test).
+- **No mocks** (`mock`, `spyOn`, patched globals). Use a real Chrome, the real agent-browser, the fixture site, the real MCP SDK client over stdio (`test/mcp-client.ts`) and real subprocesses. Fakes are allowed when they are real programs (the fake `gh` script in the report test).
 - Import from `src/index.ts` or spawn the CLI. Poll for state (`waitFor` in `test/e2e-env.ts`); never sleep.
 - Live sites never run in tests or CI.
 - Per-test timeouts come from `bun test --timeout` in `package.json`; `setDefaultTimeout` applies to only one file.

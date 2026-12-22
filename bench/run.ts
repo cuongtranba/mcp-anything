@@ -1,7 +1,6 @@
 /**
- * The performance baseline: fixed scenarios against the local fixture site, with the real
- * agent-browser, through the public API. For each scenario it reports the agent-browser commands
- * one call sends (exact, the same on every machine) and the wall time of each call (machine-bound).
+ * The performance baseline: fixed scenarios against the local fixture site, with a real Chrome,
+ * through the public API. For each scenario it reports the browser commands one call sends (exact, the same on every machine) and the wall time of each call (machine-bound).
  *
  *   bun bench/run.ts               run, then fail when a command count differs from bench/baseline.json
  *   bun bench/run.ts --update      run, then write the command counts to bench/baseline.json
@@ -25,7 +24,7 @@ const REPO = new URL("..", import.meta.url).pathname;
 const STATE_KEY = "b".repeat(64);
 
 export interface ScenarioResult {
-  /** agent-browser commands one call sends; null where no browser is involved. */
+  /** Browser commands one call sends; null where no browser is involved. */
   commands: number | null;
   ms: number[];
 }
@@ -66,6 +65,22 @@ const median = (xs: number[]) => {
 
 export { median };
 
+/** The driver an engine runs its tools on: before ADR 0033 that was agent-browser. */
+export function runtimeBrowser(
+  engine: typeof Engine,
+  paths: Engine.Paths,
+  key: string,
+): Engine.ChromeBrowser {
+  if (engine.ChromeBrowser) return new engine.ChromeBrowser({ key, idleTimeoutMs: 120_000 });
+  return new engine.AgentBrowser({
+    configPath: paths.agentBrowserConfig,
+    key,
+    namespace: engine.namespaceFor(paths.home),
+    cwd: paths.home,
+    idleTimeoutMs: 120_000,
+  }) as unknown as Engine.ChromeBrowser;
+}
+
 /** One count per scenario: every call of a scenario must send the same commands. */
 function oneCount(name: string, counts: number[]): number {
   const distinct = [...new Set(counts)];
@@ -80,13 +95,7 @@ export async function runBench(o: { src: string; iterations: number }): Promise<
   const home = await mkdtemp(join(tmpdir(), "mcpa-bench-"));
   const paths = engine.pathsFor(home);
   await engine.ensureHome(paths);
-  const browser = new engine.AgentBrowser({
-    configPath: paths.agentBrowserConfig,
-    key: STATE_KEY,
-    namespace: engine.namespaceFor(home),
-    cwd: home,
-    idleTimeoutMs: 120_000,
-  });
+  const browser = runtimeBrowser(engine, paths, STATE_KEY);
   const sessions = new engine.Sessions(browser, paths);
   const fixture = startFixture();
   const m = engine.Manifest.parse(await fixtureManifest(fixture.origin));
@@ -143,7 +152,7 @@ export async function runBench(o: { src: string; iterations: number }): Promise<
 
 /** Log in through the fixture's login form, as a user would in the login window. */
 async function login(
-  browser: Engine.AgentBrowser,
+  browser: Engine.BrowserDriver,
   sessions: Engine.Sessions,
   m: Engine.Manifest,
 ): Promise<void> {
@@ -203,7 +212,7 @@ export function compareCounts(run: RunResult, base: Baseline): string[] {
     else if (was === undefined) out.push(`${name}: not in the baseline`);
     else if (now !== was)
       out.push(
-        `${name}: ${now} agent-browser commands per call, baseline ${was} (${
+        `${name}: ${now} browser commands per call, baseline ${was} (${
           (now ?? 0) > (was ?? 0) ? "a regression" : "an improvement: update the baseline"
         })`,
       );

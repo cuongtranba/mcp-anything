@@ -5,7 +5,7 @@
  *
  *   bun bench/locators.ts [--src DIR] [--rows 3000] [--samples 20] [--rounds 3] [--out FILE]
  *
- * 1. lookup: one agent-browser command that finds an element on a page of --rows items, per
+ * 1. lookup: one browser command that finds an element on a page of --rows items, per
  *    locator kind (CSS on a stable attribute, a positional CSS path, a snapshot ref, role+name,
  *    text, placeholder), and the interactive snapshot the builder takes after every action.
  * 2. locale: targets recorded on the English page and replayed by the engine (builder_try_ui) on
@@ -26,6 +26,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import type * as Engine from "../src/index.ts";
 import { type Fixture, startFixture } from "../test/fixture-site/server.ts";
 import { fixtureManifest } from "../test/helpers.ts";
+import { runtimeBrowser } from "./run.ts";
 
 const REPO = new URL("..", import.meta.url).pathname;
 const STATE_KEY = "d".repeat(64);
@@ -50,7 +51,7 @@ async function until(fn: () => boolean, what: string, timeoutMs = 15_000): Promi
   }
 }
 
-async function login(b: Engine.AgentBrowser, sessions: Engine.Sessions, m: Engine.Manifest) {
+async function login(b: Engine.BrowserDriver, sessions: Engine.Sessions, m: Engine.Manifest) {
   const done = sessions.login(m, { headed: false, timeoutMs: 60_000, pollMs: 250 });
   const s = sessions.loginSession(m.site.id);
   const deadline = Date.now() + 30_000;
@@ -71,21 +72,26 @@ interface Lookup {
   expect?: string;
 }
 
-/** Part 1: one command per lookup on a long list, through the driver. */
+/** Part 1: one command per lookup on a long list, through the runtime's driver (refs: the probe's). */
 async function lookups(
-  b: Engine.AgentBrowser,
+  b: Engine.BrowserDriver,
   s: string,
+  probe: Engine.BrowserDriver,
   origin: string,
   rows: number,
   samples: number,
 ) {
-  await b.cmd(s, ["open", `${origin}/products?n=${rows}`]);
+  for (const d of [b, probe]) await d.cmd(s, ["open", `${origin}/products?n=${rows}`]);
   const k = Math.floor(rows / 2);
   const snaps: { ms: number; chars: number; refs: number; visibleRefs: number }[] = [];
   let refs: Record<string, { role?: string; name?: string }> = {};
   for (let i = 0; i < Math.max(3, Math.ceil(samples / 4)); i++) {
     const t0 = performance.now();
-    const r = await b.cmd<{ snapshot?: string; refs?: typeof refs }>(s, ["snapshot", "-i", "-c"]);
+    const r = await probe.cmd<{ snapshot?: string; refs?: typeof refs }>(s, [
+      "snapshot",
+      "-i",
+      "-c",
+    ]);
     const text = r.snapshot ?? "";
     refs = r.refs ?? {};
     snaps.push({
@@ -128,7 +134,9 @@ async function lookups(
     let wrong = 0;
     for (let i = 0; i < samples; i++) {
       const t0 = performance.now();
-      const r = await b.cmd<{ text?: string }>(s, l.args).catch(() => undefined);
+      const r = await (l.kind === "snapshot ref" ? probe : b)
+        .cmd<{ text?: string }>(s, l.args)
+        .catch(() => undefined);
       ms.push(performance.now() - t0);
       if (!r) continue;
       if (l.expect === undefined || r.text?.trim() === l.expect) ok++;
@@ -307,7 +315,9 @@ async function main() {
   const home = await mkdtemp(join(tmpdir(), "mcpa-loc-"));
   const paths = engine.pathsFor(home);
   await engine.ensureHome(paths);
-  const b = new engine.AgentBrowser({
+  const b = runtimeBrowser(engine, paths, STATE_KEY);
+  // Snapshots and refs are the probe's, which runs on agent-browser.
+  const probe = new engine.AgentBrowser({
     configPath: paths.agentBrowserConfig,
     key: STATE_KEY,
     namespace: engine.namespaceFor(home),
@@ -328,8 +338,17 @@ async function main() {
   try {
     await login(b, sessions, m);
     const s = await sessions.ensure(m);
-    const part1 = await lookups(b, s, fx.origin, Number(values.rows), Number(values.samples));
+    probe.setLaunch(s, { state: sessions.encryptedStateFile(m.site.id) });
+    const part1 = await lookups(
+      b,
+      s,
+      probe,
+      fx.origin,
+      Number(values.rows),
+      Number(values.samples),
+    );
     await sessions.shutdown();
+    await probe.close(s);
     client = new Client({ name: "mcpa-bench-locators", version: "0.0.0" });
     const env: Record<string, string> = {};
     for (const [k, v] of Object.entries(process.env)) if (v !== undefined) env[k] = v;
@@ -355,7 +374,7 @@ async function main() {
     const part3 = await refs(tool, fx, log, Number(values.rounds));
     const result = {
       src,
-      agentBrowser: await b.version(),
+      agentBrowser: await probe.version(),
       platform: `${process.platform} ${process.arch}`,
       bun: Bun.version,
       lookup: part1,
@@ -366,7 +385,7 @@ async function main() {
     console.log(
       `engine ${src}; agent-browser ${result.agentBrowser}; ${result.platform}; bun ${result.bun}`,
     );
-    console.log(`\n1. lookup on ${part1.rows} items (ms per agent-browser command)`);
+    console.log(`\n1. lookup on ${part1.rows} items (ms per browser command)`);
     console.table(part1.lookups);
     console.log("snapshot -i -c:", part1.snapshot);
     console.log("\n2. locale: recorded on en, replayed by the engine");

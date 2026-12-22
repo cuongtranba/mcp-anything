@@ -1,22 +1,9 @@
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import type { AgentBrowser } from "../browser/driver.ts";
+import { connectCdp } from "../browser/cdp.ts";
+import type { CdpCookie } from "../browser/state-file.ts";
 import { McpaError } from "../errors.ts";
-
-/** A cookie as CDP reports and accepts it. */
-export interface CdpCookie {
-  name: string;
-  value: string;
-  domain: string;
-  path: string;
-  expires?: number;
-  httpOnly?: boolean;
-  secure?: boolean;
-  session?: boolean;
-  sameSite?: string;
-  [k: string]: unknown;
-}
 
 const ACTIVE_PORT_FILES: Record<string, string> = {
   dia: "Library/Application Support/Dia/User Data/DevToolsActivePort",
@@ -54,64 +41,6 @@ export async function resolveCdpEndpoint(from: string): Promise<string> {
   );
 }
 
-interface Cdp {
-  send<T = Record<string, unknown>>(
-    method: string,
-    params?: Record<string, unknown>,
-    sessionId?: string,
-  ): Promise<T>;
-  close(): void;
-}
-
-async function connect(url: string): Promise<Cdp> {
-  const ws = new WebSocket(url);
-  const pending = new Map<number, { resolve: (v: never) => void; reject: (e: Error) => void }>();
-  let nextId = 0;
-  ws.onmessage = (ev) => {
-    const msg = JSON.parse(String(ev.data)) as {
-      id?: number;
-      error?: { message: string };
-      result?: unknown;
-    };
-    const w = msg.id !== undefined ? pending.get(msg.id) : undefined;
-    if (!w) return;
-    pending.delete(msg.id as number);
-    if (msg.error) w.reject(new Error(msg.error.message));
-    else w.resolve(msg.result as never);
-  };
-  await new Promise<void>((resolve, reject) => {
-    const timer = setTimeout(
-      () =>
-        reject(
-          new McpaError(
-            "BROWSER_ERROR",
-            "the browser did not accept the DevTools connection within 30 s",
-          ),
-        ),
-      30_000,
-    );
-    ws.onopen = () => {
-      clearTimeout(timer);
-      resolve();
-    };
-    ws.onerror = () => {
-      clearTimeout(timer);
-      reject(new McpaError("BROWSER_ERROR", `cannot reach ${url.replace(/\/devtools.*/, "")}`));
-    };
-  });
-  return {
-    send: (method, params = {}, sessionId) =>
-      new Promise((resolve, reject) => {
-        const id = ++nextId;
-        pending.set(id, { resolve: resolve as (v: never) => void, reject });
-        ws.send(
-          JSON.stringify(sessionId ? { id, method, params, sessionId } : { id, method, params }),
-        );
-      }),
-    close: () => ws.close(),
-  };
-}
-
 /** The registrable domain of a host, e.g. www.reddit.com → reddit.com, maps.google.co.uk → google.co.uk. */
 export function siteDomain(host: string): string {
   const parts = host.toLowerCase().split(".");
@@ -140,7 +69,7 @@ export async function readBrowserCookies(
   hosts: string[],
 ): Promise<{ cookies: CdpCookie[]; userAgent: string }> {
   const domains = new Set(hosts.map(siteDomain));
-  const cdp = await connect(await resolveCdpEndpoint(from));
+  const cdp = await connectCdp(await resolveCdpEndpoint(from));
   try {
     const { userAgent } = await cdp.send<{ userAgent: string }>("Browser.getVersion");
     const { targetInfos } = await cdp.send<{
@@ -176,27 +105,6 @@ export async function readBrowserCookies(
         `${from} has no cookies for ${[...domains].join(", ")}: log in there first`,
       );
     return { cookies: best, userAgent };
-  } finally {
-    cdp.close();
-  }
-}
-
-/** Replace a running agent-browser session's cookies with the given ones (through its own CDP endpoint). */
-export async function setSessionCookies(
-  b: AgentBrowser,
-  session: string,
-  cookies: CdpCookie[],
-): Promise<void> {
-  const { cdpUrl } = await b.cmd<{ cdpUrl?: string }>(session, ["get", "cdp-url"]);
-  if (!cdpUrl) throw new McpaError("BROWSER_ERROR", "agent-browser did not report a CDP URL");
-  const cdp = await connect(cdpUrl);
-  try {
-    await cdp.send("Storage.clearCookies");
-    await cdp.send("Storage.setCookies", {
-      cookies: cookies.map(({ size: _s, session, expires, ...rest }) =>
-        session || !expires || expires <= 0 ? rest : { ...rest, expires },
-      ),
-    });
   } finally {
     cdp.close();
   }

@@ -18,7 +18,7 @@ export interface TraceEvent {
   [k: string]: unknown;
 }
 
-/** Words in agent-browser commands that carry no user data and stay readable in traces. */
+/** Words in browser commands that carry no user data and stay readable in traces. */
 const KEYWORDS = new Set(
   `find role label placeholder text testid click fill type select press wait get attr url scroll up down
   left right cookies open close snapshot screenshot Enter Tab Escape load networkidle domcontentloaded

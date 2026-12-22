@@ -4,8 +4,7 @@ import { chmod, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Client } from "@modelcontextprotocol/client";
-import { AgentBrowser } from "../src/index.ts";
-import { type E2E, makeE2E, TEST_KEY } from "./e2e-env.ts";
+import { type E2E, makeE2E } from "./e2e-env.ts";
 import { fixtureManifest } from "./helpers.ts";
 import { cli, connect } from "./mcp-client.ts";
 
@@ -41,13 +40,10 @@ let ghDir: string;
 let ghEnv: Record<string, string>;
 let c: Client;
 let reportId: string;
-/**
- * Plants cookies in the server's own browser session. It must use the server's driver settings:
- * agent-browser restarts a session's daemon when a client connects with different ones.
- */
-let planter: AgentBrowser;
-const plantCookie = (name: string, value: string) =>
-  planter.cmd("mcpa-fixture", ["cookies", "set", name, value, "--url", env.fixture.origin]);
+/** Makes the site give the server's own browser a cookie on its next page. */
+const plantCookie = (name: string, value: string) => {
+  env.fixture.flags.profileCookies = { ...env.fixture.flags.profileCookies, [name]: value };
+};
 
 const call = (name: string, args: Record<string, unknown>) =>
   c.callTool({ name, arguments: args }) as Promise<{
@@ -79,12 +75,6 @@ beforeAll(async () => {
   await Bun.write(join(ghDir, "list.json"), "[]");
   await Bun.write(join(ghDir, "logged-in"), "");
   ghEnv = { MCPA_GH_BIN: join(ghDir, "gh") };
-  planter = new AgentBrowser({
-    configPath: env.paths.agentBrowserConfig,
-    key: TEST_KEY,
-    namespace: env.namespace,
-    cwd: env.paths.home,
-  });
   await env.login();
   // A page script that fails with page data in its message (inline state derived from cookies, the
   // CSRF token and personal data), the way a real extraction error can quote a page.
@@ -129,7 +119,7 @@ describe("bug reports", () => {
     expect(first.content[0]?.text).toContain(`reportId: ${reportId}`);
 
     // Plant a bearer token in a cookie the page script can read, then fail again with another id.
-    await plantCookie("bearer", BEARER);
+    plantCookie("bearer", BEARER);
     const second = await call("fixture_render_note", { id: "n-2002-b" });
     expect(second._meta?.["mcp-anything/reportId"]).toBe(reportId);
     expect((await preview()).count).toBe(2);
@@ -241,7 +231,7 @@ describe("bug reports", () => {
 
   test("a report that would contain a live cookie value is blocked, not shown", async () => {
     // A low-entropy cookie value passes the text scrubbing; the fail-closed scan must still catch it.
-    await plantCookie("pref", "midnight-garden-mode");
+    plantCookie("pref", "midnight-garden-mode");
     await call("fixture_render_note", { id: "n-3003-c" });
     const r = await call("mcpa_report", { action: "preview", reportId });
     expect(r.isError).toBe(true);

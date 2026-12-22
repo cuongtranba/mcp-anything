@@ -1,6 +1,6 @@
 # Lifecycle flows
 
-How the main flows run today, checked against the code on 2026-12-14. Each flow names the code that owns it and the tests that prove it. When a flow changes, update its diagram in the same commit.
+How the main flows run today, checked against the code on 2026-12-22. Each flow names the code that owns it and the tests that prove it. When a flow changes, update its diagram in the same commit.
 
 Design and rules live in [SPEC](SPEC.md); the why lives in [decisions](decisions/README.md). This page shows the order of steps only.
 
@@ -47,7 +47,7 @@ sequenceDiagram
   participant S as site-tools.ts
   participant E as Executor
   participant L as SiteLimiter
-  participant B as session (agent-browser)
+  participant B as session (own Chrome)
   C->>S: tools/call site_tool
   S->>E: call(manifest, tool, input)
   E->>E: validate input (INPUT_INVALID)
@@ -62,8 +62,9 @@ sequenceDiagram
   S-->>C: structuredContent and text
 ```
 
-- Code: [`src/server/site-tools.ts`](../src/server/site-tools.ts), [`src/exec/executor.ts`](../src/exec/executor.ts), [`src/browser/limiter.ts`](../src/browser/limiter.ts), [`src/auth/sessions.ts`](../src/auth/sessions.ts).
-- Tests: [`test/executor.e2e.test.ts`](../test/executor.e2e.test.ts), [`test/server.e2e.test.ts`](../test/server.e2e.test.ts) ("a tool call returns structured content that matches the output schema"), [`test/limiter.test.ts`](../test/limiter.test.ts).
+- Code: [`src/server/site-tools.ts`](../src/server/site-tools.ts), [`src/exec/executor.ts`](../src/exec/executor.ts), [`src/browser/limiter.ts`](../src/browser/limiter.ts), [`src/browser/chrome-driver.ts`](../src/browser/chrome-driver.ts), [`src/auth/sessions.ts`](../src/auth/sessions.ts).
+- Tests: [`test/executor.e2e.test.ts`](../test/executor.e2e.test.ts), [`test/server.e2e.test.ts`](../test/server.e2e.test.ts) ("a tool call returns structured content that matches the output schema"), [`test/limiter.test.ts`](../test/limiter.test.ts), [`test/chrome.e2e.test.ts`](../test/chrome.e2e.test.ts) (new tabs, covered elements, dialogs, idle close, killed server).
+- The builder's probe is the only flow that runs on agent-browser ([0033](decisions/0033-tools-run-on-their-own-chrome-driver.md)).
 - A call that falls back marks a verified tool `degraded` (see [Tool status](#tool-status)).
 
 ## Fallback and write safety

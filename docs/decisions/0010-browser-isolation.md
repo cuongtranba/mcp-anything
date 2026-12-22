@@ -1,6 +1,6 @@
 # 0010 The driver uses its own browser, never the user's
 
-Date: 2026-12-13. Status: accepted. One exception: [0016](0016-login-import-from-a-signed-in-browser.md).
+Date: 2026-12-13. Status: accepted, amended. One exception: [0016](0016-login-import-from-a-signed-in-browser.md). Amended by [0033](0033-tools-run-on-their-own-chrome-driver.md) (tools run on their own Chrome; the rules below hold for the builder's probe).
 
 ## Context
 

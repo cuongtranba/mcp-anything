@@ -1,7 +1,13 @@
 export { runAuthCheck } from "./auth/check.ts";
 export { getStateKey } from "./auth/keys.ts";
 export { Sessions, type SiteProfile } from "./auth/sessions.ts";
-export { AgentBrowser, type DriverOptions, type LaunchOptions } from "./browser/driver.ts";
+export { ChromeBrowser, type ChromeOptions } from "./browser/chrome-driver.ts";
+export {
+  AgentBrowser,
+  type BrowserDriver,
+  type DriverOptions,
+  type LaunchOptions,
+} from "./browser/driver.ts";
 export { SiteLimiter } from "./browser/limiter.ts";
 export type { SiteScope } from "./cli.ts";
 export { type ErrorClass, McpaError, type StrategyFailure } from "./errors.ts";

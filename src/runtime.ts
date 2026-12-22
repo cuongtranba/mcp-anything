@@ -1,6 +1,7 @@
 import { getStateKey, type KeySource } from "./auth/keys.ts";
 import { LoginRuns } from "./auth/login-runs.ts";
 import { Sessions } from "./auth/sessions.ts";
+import { ChromeBrowser } from "./browser/chrome-driver.ts";
 import { AgentBrowser } from "./browser/driver.ts";
 import { ReportStore } from "./debug/reports.ts";
 import { StatusStore } from "./evals/status.ts";
@@ -10,7 +11,10 @@ import { defaultHome, ensureHome, namespaceFor, type Paths, pathsFor } from "./p
 
 export interface Runtime {
   paths: Paths;
-  browser: AgentBrowser;
+  /** Runs the tools and logins. */
+  browser: ChromeBrowser;
+  /** Runs the builder's probe, and nothing else: only building a site needs agent-browser. */
+  probeBrowser: AgentBrowser;
   sessions: Sessions;
   /** Login links and the login runs behind them. */
   logins: LoginRuns;
@@ -40,7 +44,8 @@ export async function createRuntime(o: RuntimeOptions = {}): Promise<Runtime> {
   const paths = pathsFor(home);
   await ensureHome(paths);
   const { key, source } = await getStateKey();
-  const browser = new AgentBrowser({
+  const browser = new ChromeBrowser({ key });
+  const probeBrowser = new AgentBrowser({
     configPath: paths.agentBrowserConfig,
     key,
     namespace: namespaceFor(home),
@@ -55,6 +60,7 @@ export async function createRuntime(o: RuntimeOptions = {}): Promise<Runtime> {
   return {
     paths,
     browser,
+    probeBrowser,
     sessions,
     logins,
     executor,

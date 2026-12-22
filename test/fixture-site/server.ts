@@ -17,6 +17,8 @@ export interface FixtureFlags {
   throttleApi: boolean;
   /** Pages get an empty HTTP 429, which Chrome shows as a failed navigation. */
   throttlePages: boolean;
+  /** Cookies /profile sets, with a redirect to itself, before it shows the page. */
+  profileCookies: Record<string, string>;
 }
 
 interface Note {
@@ -82,6 +84,7 @@ export function startFixture(): Fixture {
     expireAfterWrite: false,
     throttleApi: false,
     throttlePages: false,
+    profileCookies: {},
   };
   let seq = 0;
   for (const [title, body] of [
@@ -362,6 +365,14 @@ export function startFixture(): Fixture {
           const prefs = (req.headers.get("cookie") ?? "")
             .split(/;\s*/)
             .filter((c) => c && !c.startsWith("sid="));
+          const unset = Object.entries(flags.profileCookies)
+            .map(([k, v]) => `${k}=${v}`)
+            .filter((c) => !prefs.includes(c));
+          if (unset.length) {
+            const headers = new Headers({ location: path });
+            for (const c of unset) headers.append("set-cookie", `${c}; Path=/`);
+            return new Response(null, { status: 302, headers });
+          }
           return page(
             "Profile",
             `<script>window.__state = ${JSON.stringify({ prefs })};</script>

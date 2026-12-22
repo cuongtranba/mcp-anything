@@ -24,7 +24,7 @@ jobs:
       - name: Generated JSON schema is up to date
         run: bun run schema && git diff --exit-code schema
 
-  # The performance gate (ADR 0027): agent-browser commands per call must match bench/baseline.json,
+  # The performance gate (ADR 0027): browser commands per call must match bench/baseline.json,
   # and no scenario may get slower than the base commit, measured on this same runner.
   perf:
     runs-on: ubuntu-latest

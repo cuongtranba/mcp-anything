@@ -4,6 +4,7 @@ import {
   localhostAllowedHostnames,
 } from "@modelcontextprotocol/server";
 import type { LoginRun, LoginRuns } from "../auth/login-runs.ts";
+import type { PageInput } from "../browser/chrome-session.ts";
 import type { Manifest } from "../manifest/schema.ts";
 import { type ApprovalCode, escapeHtml, PAGE_HEADERS, type SiteLogin } from "./oauth.ts";
 
@@ -11,11 +12,11 @@ import { type ApprovalCode, escapeHtml, PAGE_HEADERS, type SiteLogin } from "./o
  * The page behind a login link (SPEC §8.1). In the window view, opening it starts a login window on
  * the server's machine and the page follows it. In the stream view, the user first types the
  * approval code the server printed; then the page shows the headless login browser live and sends
- * it their clicks and keys over a WebSocket, which is relayed to agent-browser's loopback stream.
+ * it their clicks and keys over a WebSocket.
  */
 export interface ViewerData {
   run: LoginRun;
-  upstream?: WebSocket;
+  unwatch?: () => void;
   closed: boolean;
   window: number;
   sent: number;
@@ -36,7 +37,7 @@ const str = (v: unknown, max: number) => (typeof v === "string" && v.length <= m
  * Only mouse and keyboard input reaches the login browser, rebuilt field by field: anything else a
  * viewer sends (stream control, navigation, unknown types) is dropped.
  */
-export function viewerInput(raw: string): string | undefined {
+export function viewerInput(raw: string): PageInput | undefined {
   if (raw.length > 2048) return undefined;
   let m: Record<string, unknown>;
   try {
@@ -50,9 +51,9 @@ export function viewerInput(raw: string): string | undefined {
     const y = num(m.y);
     if (!MOUSE_EVENTS.has(String(m.eventType)) || x === undefined || y === undefined) return;
     const button = BUTTONS.has(String(m.button)) ? String(m.button) : "none";
-    return JSON.stringify({
+    return {
       type: "input_mouse",
-      eventType: m.eventType,
+      eventType: String(m.eventType),
       x,
       y,
       button,
@@ -61,20 +62,20 @@ export function viewerInput(raw: string): string | undefined {
         ? { deltaX: num(m.deltaX, 10_000) ?? 0, deltaY: num(m.deltaY, 10_000) ?? 0 }
         : {}),
       ...(modifiers !== undefined ? { modifiers } : {}),
-    });
+    };
   }
   if (m.type === "input_keyboard") {
     const key = str(m.key, 32);
     if (!KEY_EVENTS.has(String(m.eventType)) || !key) return undefined;
     const text = str(m.text, 4);
-    return JSON.stringify({
+    return {
       type: "input_keyboard",
-      eventType: m.eventType,
+      eventType: String(m.eventType),
       key,
       code: str(m.code, 32) ?? "",
       ...(text ? { text } : {}),
       ...(modifiers !== undefined ? { modifiers } : {}),
-    });
+    };
   }
   return undefined;
 }
@@ -234,37 +235,20 @@ export class LoginPages {
       }
       if (++ws.data.sent > MAX_INPUT_PER_SECOND) return;
       const clean = viewerInput(typeof msg === "string" ? msg : "");
-      const up = ws.data.upstream;
-      if (clean && up?.readyState === WebSocket.OPEN) up.send(clean);
+      if (clean) ws.data.run.page?.input(clean);
     },
     close: (ws) => {
       ws.data.closed = true;
-      ws.data.upstream?.close();
+      ws.data.unwatch?.();
     },
   };
 
-  /** Relay the login browser's frames to the viewer, reconnecting while the run is still going. */
+  /** Show the login browser's page to the viewer, from as soon as that browser is up. */
   private async connect(ws: Bun.ServerWebSocket<ViewerData>): Promise<void> {
     const d = ws.data;
-    while (!d.closed && d.run.state === "running") {
-      const port = d.run.streamPort;
-      if (!port) {
-        await Bun.sleep(200);
-        continue;
-      }
-      const up = new WebSocket(`ws://127.0.0.1:${port}`);
-      d.upstream = up;
-      up.onmessage = (e) => {
-        const text = String(e.data);
-        // Frames and the viewport status only: tab lists and other stream messages stay here.
-        if (text.includes('"type":"frame"') || text.includes('"type":"status"')) ws.send(text);
-      };
-      await new Promise<void>((res) => {
-        up.onclose = () => res();
-        up.onerror = () => res();
-      });
-      if (!d.closed) await Bun.sleep(500);
-    }
+    while (!d.run.page && !d.closed && d.run.state === "running") await Bun.sleep(100);
+    if (d.closed || d.run.state !== "running") return;
+    d.unwatch = d.run.page?.watch((frame) => ws.send(JSON.stringify(frame)));
   }
 
   private notFound(): Response {

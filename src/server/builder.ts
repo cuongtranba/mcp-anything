@@ -120,7 +120,7 @@ function withoutField(req: RequestSpec, field: string): RequestSpec {
 async function liveSecrets(d: BuilderDeps, site: string): Promise<string[]> {
   const session = d.probes.get(site)?.session;
   if (!session) return [];
-  const data = await d.rt.browser
+  const data = await d.rt.probeBrowser
     .cmd<{ cookies: { value: string }[] }>(session, ["cookies"])
     .catch(() => ({ cookies: [] }));
   return data.cookies.map((c) => c.value).filter((v) => v.length >= 8);
@@ -128,7 +128,11 @@ async function liveSecrets(d: BuilderDeps, site: string): Promise<string[]> {
 
 export function builderTools(d: BuilderDeps): ToolDef[] {
   const { rt, probes } = d;
-  const sessionFor = (site: string) => probes.get(site)?.session;
+  /** The site's running probe, so trials see the login and page the agent is working in. */
+  const probeOf = (site: string) => {
+    const session = probes.get(site)?.session;
+    return session ? { on: { browser: rt.probeBrowser, session } } : {};
+  };
   return [
     {
       name: "builder_probe_start",
@@ -305,9 +309,8 @@ export function builderTools(d: BuilderDeps): ToolDef[] {
               { preSend: true },
             );
           for (const f of tryWithout) withoutField(strategy.request, f);
-          const session = sessionFor(site);
-          const run = (inp: Record<string, unknown>) =>
-            rt.executor.call(m, "try", inp, { ...(session ? { session } : {}) });
+          const probe = probeOf(site);
+          const run = (inp: Record<string, unknown>) => rt.executor.call(m, "try", inp, probe);
           const checks: { name: string; passed: boolean; detail?: string }[] = [];
           const attempt = async (name: string, inp: Record<string, unknown>) => {
             try {
@@ -344,8 +347,11 @@ export function builderTools(d: BuilderDeps): ToolDef[] {
                   detail: "altInput returned identical content",
                 });
             }
-            const s = session ?? (await rt.sessions.ensure(m));
-            await rt.browser.cmd(s, ["open", m.site.startUrl]);
+            const { browser, session } = probe.on ?? {
+              browser: rt.browser,
+              session: await rt.sessions.ensure(m),
+            };
+            await browser.cmd(session, ["open", m.site.startUrl]);
             await attempt("after reloading the start page", input);
           }
           const replayable = checks.every((c) => c.passed);
@@ -357,9 +363,7 @@ export function builderTools(d: BuilderDeps): ToolDef[] {
             const problem = async (request: RequestSpec): Promise<string | undefined> => {
               const mm = tryManifest(d, site, args.tokens, effect, { ...strategy, request });
               try {
-                const r = await rt.executor.call(mm, "try", input, {
-                  ...(session ? { session } : {}),
-                });
+                const r = await rt.executor.call(mm, "try", input, probe);
                 return JSON.stringify(shapeOf(r.output)) === shape
                   ? undefined
                   : "the response shape changed";
@@ -414,14 +418,11 @@ export function builderTools(d: BuilderDeps): ToolDef[] {
             kind: "ui",
             steps,
           });
-          const session = sessionFor(site);
           const r = await rt.executor.call(
             m,
             "try",
             (args.input as Record<string, unknown>) ?? {},
-            {
-              ...(session ? { session } : {}),
-            },
+            probeOf(site),
           );
           return ok({ output: sampleOf(r.output), shape: shapeOf(r.output) });
         } catch (e) {

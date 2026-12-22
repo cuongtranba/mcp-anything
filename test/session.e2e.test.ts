@@ -58,7 +58,7 @@ describe("login and encrypted state", () => {
     expect(ua).not.toContain("HeadlessChrome");
   });
 
-  // Regression: stopping the server after agent-browser had closed the idle browser saved the blank
+  // Regression: stopping the server after the idle browser had closed saved the blank
   // browser that replaced it, so every restart logged the user out of the site.
   test("a saved login survives a server that stops after its idle browser closed", async () => {
     const s = await env.sessions.ensure(env.manifest);

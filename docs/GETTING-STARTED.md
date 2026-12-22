@@ -11,7 +11,7 @@ Read [Safety](#6-safety-habits) once before you start. These tools act as **you*
 
 | You need | Install | Check |
 | --- | --- | --- |
-| [Bun](https://bun.sh) 1.4 or newer | `curl -fsSL https://bun.sh/install \| bash` | `bun --version` |
+| [Bun](https://bun.sh) 1.5 or newer | `curl -fsSL https://bun.sh/install \| bash` | `bun --version` |
 | [agent-browser](https://github.com/vercel-labs/agent-browser) 0.37 or newer, and its Chrome | `npm i -g agent-browser && agent-browser install` | `agent-browser --version` |
 | An MCP client with an agent | [Claude Code](https://docs.claude.com/en/docs/claude-code), Codex, Cursor or Claude Desktop | it starts |
 
@@ -83,6 +83,15 @@ claude mcp add mcp-news-ycombinator-com -- bun "$PWD/bin/serve.ts" serve
 ```
 
 To share it, push the folder to GitHub. Anyone can then run `bunx github:<you>/<repo> serve`.
+
+Or build it as one executable, which starts faster and runs without Bun:
+
+```sh
+bun run compile
+./dist/mcp-news-ycombinator-com install --client claude-code
+```
+
+It runs only on the kind of machine you built it on, and still needs agent-browser. Compile again after the manifest changes, and run `install` again if you move the file.
 
 Options for `mcp-anything <url>`:
 

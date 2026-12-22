@@ -37,6 +37,7 @@ The first nine are the decisions SPEC §1 calls D1–D9; the SPEC table keeps th
 - **[0029](0029-builder-act-checks-a-ref-against-its-snapshot-name.md)** — `builder_act` checks a snapshot ref against the name its snapshot gave it, and re-resolves or refuses. _accepted._
 - **[0030](0030-locators-and-ref-checks-see-into-shadow-roots.md)** — Locators and ref checks see into shadow roots; a field inside one is located by its outermost host. _accepted._
 - **[0031](0031-allowing-a-client-includes-the-site-login.md)** — Allowing a client includes the site login, and the approval code is only for servers others can reach. _accepted._
+- **[0032](0032-site-packages-compile-to-one-executable.md)** — Bun 1.5, and a site package compiles to one executable. _accepted._
 
 ## Write a decision
 
@@ -89,4 +90,5 @@ Facts where the docs and the code disagree, or where no recorded decision exists
 Ideas with no decision yet. Each becomes an ADR with status `proposed` only when someone wants to act on it.
 
 - The deferred items in [SPEC §13](../SPEC.md#13-out-of-scope-for-the-mvp-planned-later): direct HTTP replay, page JS behind an egress allowlist, a manifest registry and signed manifests, scheduled re-evals, multi-account, a `webmcp` strategy ([0014](0014-webmcp-is-discovery-only.md)).
+- Finished site packages without agent-browser: the runtime talks to the user's installed Chrome itself, and agent-browser stays a builder tool. Measured on 2026-12-22 (macOS arm64): agent-browser is a 12 MB binary with an 11 MB daemon; the Chrome it downloads takes 356 MB on disk. A `Bun.WebView` spike on the installed Chrome 159 worked in a compiled executable, cookies included, with an in-page fetch at 0.5 ms against 4.4 ms through agent-browser. `Bun.WebView` cannot open a login window, and its WebKit backend has no cookie API. Replacing the driver would amend [0004](0004-headed-login-encrypted-state.md), [0010](0010-browser-isolation.md) and [0027](0027-performance-is-gated.md).
 - A link check for `.md` files in CI. Not added: [contributing](../contributing.md#check-docs) has a manual check, and no doc tooling is wanted by default.

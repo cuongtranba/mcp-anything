@@ -1,6 +1,6 @@
 # 0006 Bun, published to npm, one-command install
 
-Date: 2026-12-13. Status: accepted, amended. Alias: SPEC decision **D6**. Amended by [0018](0018-publish-only-through-trusted-publishing.md) (package scope and how it is published).
+Date: 2026-12-13. Status: accepted, amended. Alias: SPEC decision **D6**. Amended by [0018](0018-publish-only-through-trusted-publishing.md) (package scope and how it is published) and [0032](0032-site-packages-compile-to-one-executable.md) (Bun ≥ 1.5, compiled site packages).
 
 ## Context
 

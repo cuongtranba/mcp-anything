@@ -7,7 +7,7 @@ import { ManifestStore } from "./manifest/store.ts";
 import { namespaceFor, type Paths } from "./paths.ts";
 
 export const MIN_AGENT_BROWSER = "0.37.0";
-export const MIN_BUN = "1.4.0";
+export const MIN_BUN = "1.5.0";
 
 export interface Check {
   level: "ok" | "warn" | "fail";

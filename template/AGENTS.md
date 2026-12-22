@@ -22,6 +22,7 @@ bun bin/serve.ts eval                  # read evals; --writes also runs write ev
 bun bin/serve.ts sites                 # login state and each tool's status
 bun bin/serve.ts serve --http          # the same server over HTTP at /mcp, with OAuth sign-in
 bun run check                          # the manifest validates
+bun run compile                        # dist/%%bin%%: the server as one executable for this platform, without the builder
 ```
 
 ## Rules

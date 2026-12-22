@@ -33,7 +33,7 @@ Your cookies and tokens never leave your machine. The browser state is stored en
 
 ## Requirements
 
-- [Bun](https://bun.sh) ≥ 1.4
+- [Bun](https://bun.sh) ≥ 1.5
 - [agent-browser](https://github.com/vercel-labs/agent-browser) ≥ 0.37 (`npm i -g agent-browser && agent-browser install`)
 
 ## Site packages
@@ -68,7 +68,7 @@ bunx @cuongtran001/mcp-anything https://web.com [--goals "search posts, read a p
 | `--agent claude\|codex\|none` | Claude Code if installed, else Codex, else none (prints the task to give your agent) |
 | `--no-install` | runs `bun install` in the new package |
 
-The package holds `AGENTS.md` (how to work in it), the builder skill, a `.mcp.json` that runs the package's server with the builder tools, a manifest test, CI and a release workflow. Inside it, `bun bin/serve.ts login|eval|sites|serve` work on that one site.
+The package holds `AGENTS.md` (how to work in it), the builder skill, a `.mcp.json` that runs the package's server with the builder tools, a manifest test, CI and a release workflow. Inside it, `bun bin/serve.ts login|eval|sites|serve` work on that one site, and `bun run compile` builds `dist/<bin>`: the finished server as one executable that runs without Bun.
 
 ## Without a package
 

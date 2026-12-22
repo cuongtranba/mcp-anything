@@ -282,9 +282,11 @@ async function install(argv: string[], scope?: SiteScope): Promise<number> {
     console.error("The builder skill comes with mcp-anything: mcp-anything install --skill");
     return 2;
   }
-  const entry: ServerEntry = scope
-    ? { name: scope.bin, command: "bunx", args: [scope.packageName, "serve"] }
-    : CORE_ENTRY;
+  const entry: ServerEntry = !scope
+    ? CORE_ENTRY
+    : Bun.isStandaloneExecutable
+      ? { name: scope.bin, command: process.execPath, args: ["serve"] }
+      : { name: scope.bin, command: "bunx", args: [scope.packageName, "serve"] };
   console.log(`${NOTICE}\n`);
   try {
     if (client === "print") {
@@ -391,6 +393,12 @@ async function sites(scope?: SiteScope): Promise<number> {
 }
 
 async function serveCmd(argv: string[], scope?: SiteScope): Promise<number> {
+  if (scope && Bun.isStandaloneExecutable && flag(argv, "--builder")) {
+    console.error(
+      "The manifest is built into this executable, so the builder cannot change it. Run the builder from the package's source: bun bin/serve.ts serve --builder",
+    );
+    return 2;
+  }
   const o: ServeOptions = {
     all: flag(argv, "--all"),
     // A site package serves its tools to end users; the builder is for building it.

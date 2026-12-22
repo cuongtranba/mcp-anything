@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, realpath, rm, symlink } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rename, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { Client } from "@modelcontextprotocol/client";
@@ -15,9 +15,11 @@ let home: string;
 let pkg: string;
 const clients: Client[] = [];
 
-/** Run the site package's own bin, the way `bunx mcp-example-com …` does. */
-async function pkgCli(args: string[]): Promise<{ code: number; out: string }> {
-  const proc = Bun.spawn(["bun", join(pkg, "bin", "serve.ts"), ...args], {
+/** The site package's own bin, the way `bunx mcp-example-com …` runs it. */
+const source = () => ["bun", join(pkg, "bin", "serve.ts")];
+
+async function pkgCli(args: string[], command = source()): Promise<{ code: number; out: string }> {
+  const proc = Bun.spawn([...command, ...args], {
     env: { ...process.env, MCPA_HOME: home, MCPA_STATE_KEY: TEST_KEY },
     stdout: "pipe",
     stderr: "pipe",
@@ -27,14 +29,14 @@ async function pkgCli(args: string[]): Promise<{ code: number; out: string }> {
   return { code: await proc.exited, out };
 }
 
-async function pkgServer(args: string[]): Promise<Client> {
+async function pkgServer(args: string[], command = source()): Promise<Client> {
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(process.env)) if (v !== undefined) env[k] = v;
   const client = new Client({ name: "mcpa-test", version: "0.0.0" });
   await client.connect(
     new StdioClientTransport({
-      command: "bun",
-      args: [join(pkg, "bin", "serve.ts"), "serve", ...args],
+      command: command[0] as string,
+      args: [...command.slice(1), "serve", ...args],
       env: { ...env, MCPA_HOME: home, MCPA_STATE_KEY: TEST_KEY },
       stderr: "pipe",
     }),
@@ -128,6 +130,33 @@ describe("mcp-anything <url>", () => {
             "mcp-example-com": { command: "bunx", args: ["mcp-example-com", "serve"] },
           },
         },
+        null,
+        2,
+      ),
+    );
+  });
+
+  test("a compiled site package serves and installs itself without its folder", async () => {
+    const build = Bun.spawn(["bun", "run", "compile"], {
+      cwd: pkg,
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    const [out, err] = await Promise.all([
+      new Response(build.stdout).text(),
+      new Response(build.stderr).text(),
+    ]);
+    expect(await build.exited, out + err).toBe(0);
+    const exe = join(root, "mcp-example-com");
+    await rename(join(pkg, "dist", "mcp-example-com"), exe);
+    await rm(pkg, { recursive: true });
+
+    expect(await names(await pkgServer([], [exe]))).toContain("example_com_search_notes");
+    // The client must start the executable: bunx would need Bun and a published package.
+    const r = await pkgCli(["install", "--client", "print"], [exe]);
+    expect(r.out).toContain(
+      JSON.stringify(
+        { mcpServers: { "mcp-example-com": { command: exe, args: ["serve"] } } },
         null,
         2,
       ),

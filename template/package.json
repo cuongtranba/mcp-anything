@@ -18,10 +18,11 @@
     "%%id%%"
   ],
   "engines": {
-    "bun": ">=1.4.0"
+    "bun": ">=1.5.0"
   },
   "scripts": {
     "check": "bun test",
+    "compile": "bun build --compile --aot ./bin/serve.ts --asset package.json --asset manifest.json --outfile dist/%%bin%%",
     "test": "bun test"
   },
   "dependencies": {

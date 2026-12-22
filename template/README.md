@@ -6,7 +6,7 @@ An MCP server for [%%host%%](%%url%%), built with [mcp-anything](https://github.
 
 ## Requirements
 
-- [Bun](https://bun.sh) ≥ 1.4
+- [Bun](https://bun.sh) ≥ 1.5
 - [agent-browser](https://github.com/vercel-labs/agent-browser) ≥ 0.37 (`npm i -g agent-browser && agent-browser install`)
 
 ## Install

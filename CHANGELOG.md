@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Compiled site packages:** `bun run compile` in a new site package builds `dist/<bin>`, one native executable (about 70 MB, for the platform you build on) that runs without Bun or `node_modules`. On an Apple silicon Mac its server starts in 19 ms instead of 73 ms and uses 36 MB of memory instead of 69 MB. Its `install` points the client at the executable. It still needs agent-browser ([ADR 0032](docs/decisions/0032-site-packages-compile-to-one-executable.md)).
+- **Breaking:** Bun 1.5 or newer is required (`bun upgrade`); `doctor` fails on an older one.
+
 ## 0.6.0 — 2026-12-22
 
 Connecting a client logs you in to the site.

@@ -1,6 +1,6 @@
 # mcp-anything — Specification
 
-Status: draft for approval · Package: `@cuongtran001/mcp-anything` (binary `mcp-anything`) · License: Apache-2.0 · Runtime: Bun ≥ 1.4 · Browser: agent-browser ≥ 0.37
+Status: draft for approval · Package: `@cuongtran001/mcp-anything` (binary `mcp-anything`) · License: Apache-2.0 · Runtime: Bun ≥ 1.5 · Browser: agent-browser ≥ 0.37
 
 ## 1. Purpose
 
@@ -500,7 +500,7 @@ mcp-anything is the engine and the template; each site is a **site package** in 
 | Path | Purpose |
 |------|---------|
 | `manifest.json` | The site (§4). Written by `builder_write`. |
-| `package.json` | `bin: { "<bin>": "bin/serve.ts" }`, depends on `@cuongtran001/mcp-anything`. |
+| `package.json` | `bin: { "<bin>": "bin/serve.ts" }`, depends on `@cuongtran001/mcp-anything`; `bun run compile` builds the executable (§14.2). |
 | `bin/serve.ts` | `await runSite(new URL("..", import.meta.url))`: the whole CLI for that one site. |
 | `AGENTS.md`, `CLAUDE.md` | How an agent works in the package (builder loop, rules, commands). |
 | `.claude/skills/mcp-anything/SKILL.md` | The builder skill, copied at scaffold time. |
@@ -517,6 +517,7 @@ mcp-anything is the engine and the template; each site is a **site package** in 
 - `login`, `logout`, `eval`, `sites`, `report` and `doctor` take no site argument. There is no `trust`.
 - Saved sessions, eval status and reports stay in `~/.mcp-anything`, keyed by site id, so a login made by one entry point works for the others.
 - With `--builder`, `builder_write` writes `<dir>/manifest.json` and refuses a manifest whose id differs from the one already there.
+- **Compiled:** `bun run compile` builds `dist/<bin>`, one native executable for the current platform with the manifest inside ([0032](decisions/0032-site-packages-compile-to-one-executable.md)). It takes the same commands and needs agent-browser, but neither Bun nor `node_modules`. Its `install` registers the executable's own path, and it refuses `serve --builder`.
 
 ### 14.3 `mcp-anything <url>`
 

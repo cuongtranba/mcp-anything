@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.6.0 — 2026-12-22
+
+Connecting a client logs you in to the site.
 
 - **Authenticate logs you in to the site:** when a client connects to a site package over HTTP, allowing it now opens the site's login page and returns to the client once you are logged in. Before, the client got its access without any login, and its first tool call failed with `LOGIN_REQUIRED`. A login that still works is reused without a window ([ADR 0031](docs/decisions/0031-allowing-a-client-includes-the-site-login.md)).
 - **No approval code on your own computer:** the consent page asks for the code only when others can reach the server (`--host`, `--public-url`) or with `--login-view stream`. A server running in the background had no terminal to show it.

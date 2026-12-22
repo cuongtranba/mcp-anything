@@ -1,7 +1,8 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { readFile, stat } from "node:fs/promises";
-import { McpaError } from "../src/index.ts";
+import { McpaError, Sessions } from "../src/index.ts";
 import { type E2E, makeE2E } from "./e2e-env.ts";
+import { withPageCheck } from "./helpers.ts";
 
 let env: E2E;
 beforeAll(async () => {
@@ -55,5 +56,27 @@ describe("login and encrypted state", () => {
     expect(await env.browser.url(s)).toBe(`${env.fixture.origin}/`);
     const ua = await env.browser.evaluate<string>(s, "navigator.userAgent");
     expect(ua).not.toContain("HeadlessChrome");
+  });
+
+  // Regression: stopping the server after agent-browser had closed the idle browser saved the blank
+  // browser that replaced it, so every restart logged the user out of the site.
+  test("a saved login survives a server that stops after its idle browser closed", async () => {
+    const s = await env.sessions.ensure(env.manifest);
+    await env.browser.cmd(s, ["close"]);
+    await env.sessions.shutdown();
+
+    const next = new Sessions(env.browser, env.paths);
+    const again = await next.ensure(env.manifest);
+    await env.browser.cmd(again, ["open", `${env.fixture.origin}/`]);
+    expect(await env.browser.url(again)).toBe(`${env.fixture.origin}/`);
+    await next.shutdown();
+  });
+
+  // Regression: a check that opens a page ran in the login window itself every 2 seconds, so the
+  // username and password disappeared while the user was typing them.
+  test("a user can fill in the login form while a check that opens a page is waiting", async () => {
+    await env.sessions.logout("fixture");
+    await env.login("bob", withPageCheck(env.manifest, env.fixture.origin));
+    expect((await env.sessions.profile("fixture")).account).toEqual({ session: "active" });
   });
 });

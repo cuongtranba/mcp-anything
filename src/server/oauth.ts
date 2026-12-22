@@ -8,11 +8,13 @@ import {
   type OAuthMetadata,
   type OAuthTokenVerifier,
 } from "@modelcontextprotocol/server";
+import type { LoginRun, LoginView } from "../auth/login-runs.ts";
 
 /**
  * The local OAuth 2.1 authorization server behind `serve --http` (MCP authorization, revision
  * 2026-07-28): authorization code with PKCE S256 only, Client ID Metadata Documents and dynamic
- * client registration, a consent page the user approves with the approval code the server printed,
+ * client registration, a consent page the user approves (with the approval code the server printed,
+ * when the server can be reached from elsewhere), the site's own login behind it for a site package,
  * opaque tokens bound to the MCP endpoint (RFC 8707), and refresh tokens that rotate on every use.
  * Only sha256 hashes of tokens are stored.
  */
@@ -32,6 +34,7 @@ const CIMD_TTL_MS = 5 * 60_000;
 const CIMD_MAX_BYTES = 64 * 1024;
 const MAX_CLIENTS = 200;
 const MAX_APPROVAL_FAILURES = 5;
+const LOGGED_IN_PATH = "/authorize/logged-in";
 
 export interface ClientRecord {
   client_id: string;
@@ -220,6 +223,16 @@ interface Client {
   metadataDocument: boolean;
 }
 
+/** The login of the site this server is for, run between the user's approval and the client's code. */
+export interface SiteLogin {
+  /** Shown on the consent page, e.g. "Facebook". */
+  siteName: string;
+  /** Whether the login happens in a window on this computer or in the user's own browser tab. */
+  view: LoginView;
+  /** Send the user to the login; its page goes to `returnTo` when `run` is over. */
+  start(returnTo: string): Promise<{ run: LoginRun; response: Response }>;
+}
+
 interface Pending {
   client: Client;
   redirectUri: string;
@@ -229,9 +242,11 @@ interface Pending {
   resource: string;
   issuer: string;
   expires: number;
+  /** Set once the user approved and was sent to log in to the site. */
+  login?: LoginRun;
 }
 
-interface IssuedCode extends Omit<Pending, "state" | "issuer" | "client"> {
+interface IssuedCode extends Omit<Pending, "state" | "issuer" | "client" | "login"> {
   clientId: string;
   /** Set once the code was exchanged: the family of tokens it produced. */
   spentFamily?: string;
@@ -329,7 +344,10 @@ function oauthJson(status: number, error: string, description: string): Response
 
 export interface AuthorizationServerOptions {
   store: OAuthStore;
-  approval: ApprovalCode;
+  /** Asked for on the consent page when set: the server can be reached from other machines. */
+  approval?: ApprovalCode;
+  /** The site the user logs in to while approving a client; undefined when there is none. */
+  siteLogin?: (issuer: string) => SiteLogin | undefined;
   /** Shown on the consent page, e.g. "mcp-reddit". */
   serverName: string;
 }
@@ -385,6 +403,10 @@ export class AuthorizationServer {
         if (req.method === "GET") return await this.authorize(req, issuer, resource);
         if (req.method === "POST") return await this.consent(req);
         return new Response(null, { status: 405, headers: { Allow: "GET, POST" } });
+      }
+      if (path === LOGGED_IN_PATH) {
+        if (req.method === "GET") return this.afterSiteLogin(req);
+        return new Response(null, { status: 405, headers: { Allow: "GET" } });
       }
       if (path === "/token" || path === "/register" || path === "/revoke") {
         if (req.method !== "POST")
@@ -511,12 +533,33 @@ export class AuthorizationServer {
         iss: p.issuer,
       });
     }
-    if (!this.o.approval.check(String(form.get("code") ?? "")))
+    if (this.o.approval && !this.o.approval.check(String(form.get("code") ?? "")))
       return this.consentPage(
         id,
         p,
         "That approval code is wrong. Check the terminal running the server.",
       );
+    const site = this.o.siteLogin?.(p.issuer);
+    if (!site) return this.grant(id, p);
+    const { run, response } = await site.start(`${LOGGED_IN_PATH}?consent=${id}`);
+    p.login = run;
+    p.expires = run.expiresAt + CONSENT_TTL_MS;
+    return response;
+  }
+
+  /** The approved client's site login is over: hand the client its code, or let the user try again. */
+  private afterSiteLogin(req: Request): Response {
+    const id = new URL(req.url).searchParams.get("consent") ?? "";
+    const p = this.pending.get(id);
+    if (!p?.login || p.expires < Date.now())
+      return this.errorPage("This approval request expired. Start the connection again.");
+    if (p.login.state === "done") return this.grant(id, p);
+    const site = p.login.manifest.site.name;
+    p.login = undefined;
+    return this.consentPage(id, p, `The login to ${site} did not finish. Allow again to retry.`);
+  }
+
+  private grant(id: string, p: Pending): Response {
     this.pending.delete(id);
     const code = random();
     this.codes.set(code, {
@@ -723,6 +766,17 @@ export class AuthorizationServer {
     const who = p.client.metadataDocument
       ? `<b>${escapeHtml(p.client.name)}</b> (identified by <code>${escapeHtml(new URL(p.client.id).host)}</code>)`
       : `<b>${escapeHtml(p.client.name)}</b> (the name is the client's own claim; it is not verified)`;
+    const site = this.o.siteLogin?.(p.issuer);
+    const next = !site
+      ? ""
+      : `<p>Next, log in to ${escapeHtml(site.siteName)} ${
+          site.view === "window"
+            ? "in the browser window that opens on this computer"
+            : "on the page that follows"
+        }. This step is skipped when you are already logged in.</p>`;
+    const code = this.o.approval
+      ? `<p><label>Approval code, shown in the terminal running the server:<br><input name="code" autocomplete="off" autofocus placeholder="XXXX-XXXX"></label></p>`
+      : "";
     const scopes = p.scopes.map((s) => `<li><b>${s}</b>: ${escapeHtml(SCOPES[s])}</li>`).join("");
     return this.page(
       `Allow access to ${this.o.serverName}?`,
@@ -732,8 +786,8 @@ export class AuthorizationServer {
 ${error ? `<p class="warn">${escapeHtml(error)}</p>` : ""}
 <form method="post" action="/authorize">
 <input type="hidden" name="consent" value="${escapeHtml(id)}">
-<p><label>Approval code, shown in the terminal running the server:<br><input name="code" autocomplete="off" autofocus placeholder="XXXX-XXXX"></label></p>
-<p><button name="decision" value="approve">Approve</button><button name="decision" value="deny">Deny</button></p>
+${code}${next}
+<p><button name="decision" value="approve">Allow</button><button name="decision" value="deny">Deny</button></p>
 </form>`,
     );
   }

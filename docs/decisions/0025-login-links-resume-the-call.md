@@ -1,6 +1,6 @@
 # 0025 A login wall gives a login link, and the call carries on after it
 
-Date: 2026-12-14. Status: accepted.
+Date: 2026-12-14. Status: accepted, amended. Amended by [0031](0031-allowing-a-client-includes-the-site-login.md) (login links also run while a client is approved).
 Amends: [0004](0004-headed-login-encrypted-state.md) (where the user logs in), [0024](0024-http-serving-needs-oauth-and-the-users-approval.md) (the approval code also unlocks a login page).
 
 ## Context

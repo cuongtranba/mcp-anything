@@ -7,7 +7,7 @@ import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/cli
 import { AgentBrowser, ensureHome, namespaceFor, pathsFor } from "../src/index.ts";
 import { TEST_KEY, waitFor } from "./e2e-env.ts";
 import { fixtureManifest } from "./helpers.ts";
-import { authorize, connect, type Running, startHttp } from "./http-env.ts";
+import { authorize, connect, consent, type Running, startHttp } from "./http-env.ts";
 import { cli } from "./mcp-client.ts";
 
 let home: string;
@@ -64,8 +64,21 @@ describe("serve --http", () => {
     expect(rebound.status).toBe(403);
   });
 
-  test("approval needs the code the server printed", async () => {
-    await expect(authorize(s, "read", "WRNG-C0DE")).rejects.toThrow();
+  test("a server with a public URL gives no access without the approval code it printed", async () => {
+    const free = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response() });
+    const port = free.port;
+    await free.stop(true);
+    const args = ["--public-url", "https://mcp.example.com", "--login-view", "window"];
+    const started = await startHttp(home, [...args, "--port", String(port)]);
+    try {
+      const pub = { ...started, base: `http://127.0.0.1:${port}` };
+      expect(pub.approvalCode()).not.toBe("");
+      const { answer } = await consent(pub, "read", "WRNG-C0DE");
+      expect(answer.headers.get("location")).toBeNull();
+      expect(await answer.text()).toContain("approval code is wrong");
+    } finally {
+      await started.stop();
+    }
   });
 
   // Regression: the consent page sent Referrer-Policy: no-referrer, so a real browser posted the
@@ -108,7 +121,6 @@ describe("serve --http", () => {
         resource: s.mcp,
       });
       await browser.cmd(session, ["open", `${s.base}/authorize?${q}`]);
-      await browser.cmd(session, ["fill", "input[name=code]", s.approvalCode()]);
       await browser.cmd(session, ["click", "button[value=approve]"]);
       const back = (await waitFor(async () => got[0])) as URL;
       expect(back.searchParams.get("state")).toBe("br0wser");

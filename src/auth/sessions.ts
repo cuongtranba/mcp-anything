@@ -1,10 +1,11 @@
-import { chmod, rm } from "node:fs/promises";
+import { chmod, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { AgentBrowser, LaunchOptions } from "../browser/driver.ts";
 import { McpaError } from "../errors.ts";
 import type { Manifest } from "../manifest/schema.ts";
 import type { Paths } from "../paths.ts";
-import { runAuthCheck } from "./check.ts";
+import { sha256 } from "../util/hash.ts";
+import { type CheckResult, runAuthCheck } from "./check.ts";
 import { readBrowserCookies, setSessionCookies } from "./import.ts";
 
 export type SiteStatus = "active" | "expired" | "challenged";
@@ -23,6 +24,8 @@ export interface SiteProfile {
 
 export const STEALTH_ARGS = ["--disable-blink-features=AutomationControlled"];
 const RESAVE_MS = 5 * 60_000;
+/** How often a login is checked again while the login window's page and cookies stay the same. */
+const RECHECK_MS = 30_000;
 
 /** Owns login, the per-site runtime browser session, and the encrypted state files. */
 export class Sessions {
@@ -125,6 +128,18 @@ export class Sessions {
     if (o.onStream) o.onStream(await this.streamPort(session));
     const deadline = Date.now() + (o.timeoutMs ?? 10 * 60_000);
     const origins = new Set(m.site.origins.map((x) => new URL(x).origin));
+    // A check that opens a page would take the user off the form they are typing in, so it runs on
+    // a copy of the session, and only when something changed.
+    const opensPage = "js" in m.auth.check && m.auth.check.url !== undefined;
+    let checked = { mark: "", at: 0 };
+    const check = async (url: string): Promise<CheckResult> => {
+      if (!opensPage) return runAuthCheck(this.browser, session, m);
+      const mark = await this.loginMark(session, url);
+      if (mark === checked.mark && Date.now() - checked.at < RECHECK_MS) return { ok: false };
+      const result = await this.checkCopy(m, session);
+      checked = { mark, at: Date.now() };
+      return result;
+    };
     try {
       while (Date.now() < deadline && !o.signal?.aborted) {
         const url = await this.browser.url(session).catch(() => "");
@@ -135,14 +150,11 @@ export class Sessions {
           continue;
         }
         if (url && origins.has(safeOrigin(url)) && !matchesAny(url, m.auth.challenge.urlPatterns)) {
-          const check = await runAuthCheck(this.browser, session, m).catch(() => ({
-            ok: false,
-            account: undefined,
-          }));
-          if (check.ok) {
+          const result = await check(url).catch((): CheckResult => ({ ok: false }));
+          if (result.ok) {
             const ua = await this.browser.evaluate<string>(session, "navigator.userAgent");
             // Awaited here so the finally below cannot close the session mid-save.
-            return await this.adoptLogin(id, session, ua, check.account);
+            return await this.adoptLogin(id, session, ua, result.account);
           }
         }
         await Bun.sleep(o.pollMs ?? 2000);
@@ -151,6 +163,59 @@ export class Sessions {
     } finally {
       await this.browser.close(session);
     }
+  }
+
+  /** Changes when the login window moves to another page or the site changes its cookies. */
+  private async loginMark(session: string, url: string): Promise<string> {
+    const { cookies } = await this.browser.cmd<{
+      cookies?: { name: string; value: string; domain?: string }[];
+    }>(session, ["cookies", "get"]);
+    const jar = (cookies ?? []).map((c) => `${c.domain ?? ""} ${c.name}=${c.value}`).sort();
+    return sha256([url, ...jar].join("\n"));
+  }
+
+  /** Run the auth check on a copy of a session, so the session's own page stays where it is. */
+  private async checkCopy(m: Manifest, session: string): Promise<CheckResult> {
+    const ua = await this.browser.evaluate<string>(session, "navigator.userAgent");
+    const copy = await this.exportState(session, `${m.site.id}.check`);
+    try {
+      return await this.checkState(m, copy, ua.replace("HeadlessChrome", "Chrome"));
+    } finally {
+      await rm(copy, { force: true });
+    }
+  }
+
+  /** Run the auth check in a headless browser of its own that starts from a saved state. */
+  private async checkState(
+    m: Manifest,
+    state: string,
+    userAgent: string | undefined,
+  ): Promise<CheckResult> {
+    const session = `${this.prefix}-check-${m.site.id}`;
+    await this.browser.close(session);
+    this.browser.setLaunch(session, {
+      args: STEALTH_ARGS,
+      state,
+      ...(userAgent ? { userAgent } : {}),
+    });
+    try {
+      await this.browser.cmd(session, ["open", m.site.startUrl]);
+      return await runAuthCheck(this.browser, session, m);
+    } finally {
+      await this.browser.close(session);
+    }
+  }
+
+  /** Whether the saved login still works, asked of the site itself without opening a window. */
+  async isLoggedIn(m: Manifest): Promise<boolean> {
+    const id = m.site.id;
+    const profile = await this.profile(id);
+    if (!(await this.hasState(id)) || (profile.status ?? "active") !== "active") return false;
+    const userAgent = profile.userAgent ?? (await this.headlessUserAgent());
+    return this.checkState(m, this.encryptedStateFile(id), userAgent).then(
+      (r) => r.ok,
+      () => false,
+    );
   }
 
   /** The loopback port of a session's page stream (agent-browser's WebSocket screencast). */
@@ -296,19 +361,36 @@ export class Sessions {
     this.started.clear();
   }
 
-  /** Save a session's cookies and storage as the site's encrypted state (plaintext is refused). */
+  /**
+   * Save a session's cookies and storage as the site's encrypted state. The saved login is replaced
+   * only by a complete new one, so a session whose browser had closed leaves it as it was.
+   */
   async saveState(siteId: string, session: string): Promise<void> {
-    const plain = this.stateFile(siteId);
-    await this.browser.cmd(session, ["state", "save", plain]);
-    if (await Bun.file(plain).exists()) {
-      await rm(plain, { force: true });
-      throw new McpaError(
-        "STATE_NOT_ENCRYPTED",
-        "agent-browser wrote plaintext state; refusing to keep it",
-      );
-    }
-    await chmod(this.encryptedStateFile(siteId), 0o600);
+    const next = await this.exportState(session, `${siteId}.new`);
+    await rename(next, this.encryptedStateFile(siteId));
     this.lastSaved.set(siteId, Date.now());
+  }
+
+  /** Write a running session's state to an encrypted file of its own (plaintext is refused). */
+  private async exportState(session: string, name: string): Promise<string> {
+    const plain = this.stateFile(name);
+    const encrypted = this.encryptedStateFile(name);
+    try {
+      // Without its browser the session is blank: saving that would lose the login.
+      await this.browser.cmd(session, ["state", "save", plain], { relaunch: false });
+      if (await Bun.file(plain).exists())
+        throw new McpaError(
+          "STATE_NOT_ENCRYPTED",
+          "agent-browser wrote plaintext state; refusing to keep it",
+        );
+      await chmod(encrypted, 0o600);
+      return encrypted;
+    } catch (e) {
+      await rm(encrypted, { force: true });
+      throw e;
+    } finally {
+      await rm(plain, { force: true });
+    }
   }
 }
 

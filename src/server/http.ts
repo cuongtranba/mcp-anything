@@ -198,7 +198,10 @@ export async function serveHttp(o: ServeOptions & HttpOptions = {}): Promise<Htt
         ? `Too many wrong approval codes: the new approval code is ${code}`
         : `Approval code for new MCP clients: ${code} (enter it on the consent page in your browser)`,
     );
-  // One approval code approves new clients and unlocks a streamed login page.
+  // On this computer only, allowing a client on the consent page is enough. A server that others can
+  // reach, or that streams its login browser, asks for a code only its owner can see. The same code
+  // unlocks a streamed login page.
+  const needsCode = !loopback || publicUrl !== undefined || loginView === "stream";
   const approval = o.noAuth
     ? loginView === "stream"
       ? new ApprovalCode((code, rotated) =>
@@ -209,16 +212,23 @@ export async function serveHttp(o: ServeOptions & HttpOptions = {}): Promise<Htt
           ),
         )
       : undefined
-    : new ApprovalCode(announce);
-  const as =
-    o.noAuth || !approval
-      ? undefined
-      : new AuthorizationServer({
-          store: new OAuthStore(join(app.rt.paths.home, "oauth", `${name}.json`)),
-          approval,
-          serverName: name,
-        });
+    : needsCode
+      ? new ApprovalCode(announce)
+      : undefined;
   const pages = new LoginPages(app.rt.logins, loginView === "stream" ? approval : undefined);
+  // A site package is for one site, so connecting to it includes logging in there.
+  const siteLogin = (issuer: string) => {
+    const m = o.siteDir ? app.rt.store.sites[0]?.manifest : undefined;
+    return m?.auth?.required ? pages.siteLogin(m, issuer) : undefined;
+  };
+  const as = o.noAuth
+    ? undefined
+    : new AuthorizationServer({
+        store: new OAuthStore(join(app.rt.paths.home, "oauth", `${name}.json`)),
+        ...(approval ? { approval } : {}),
+        siteLogin,
+        serverName: name,
+      });
 
   /** The origin clients reach this server at: --public-url, else the (validated) Host header. */
   const originOf = (req: Request) =>

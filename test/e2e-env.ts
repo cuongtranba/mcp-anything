@@ -23,7 +23,7 @@ export interface E2E {
   manifest: Manifest;
   namespace: string;
   /** Log in to the fixture the way a user would, in the login window. */
-  login(user?: string): Promise<void>;
+  login(user?: string, m?: Manifest): Promise<void>;
   cleanup(): Promise<void>;
 }
 
@@ -61,8 +61,8 @@ export async function makeE2E(): Promise<E2E> {
     fixture,
     manifest,
     namespace,
-    async login(user = "alice") {
-      const done = sessions.login(manifest, { headed: false, timeoutMs: 60_000, pollMs: 250 });
+    async login(user = "alice", m = manifest) {
+      const done = sessions.login(m, { headed: false, timeoutMs: 60_000, pollMs: 250 });
       // With a still-valid saved session (after a challenge), login finishes without the form.
       let finished = false;
       const settled = done.then(

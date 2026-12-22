@@ -4,7 +4,8 @@ import {
   localhostAllowedHostnames,
 } from "@modelcontextprotocol/server";
 import type { LoginRun, LoginRuns } from "../auth/login-runs.ts";
-import { type ApprovalCode, escapeHtml, PAGE_HEADERS } from "./oauth.ts";
+import type { Manifest } from "../manifest/schema.ts";
+import { type ApprovalCode, escapeHtml, PAGE_HEADERS, type SiteLogin } from "./oauth.ts";
 
 /**
  * The page behind a login link (SPEC §8.1). In the window view, opening it starts a login window on
@@ -86,6 +87,12 @@ function cookie(req: Request, name: string): string | undefined {
   return undefined;
 }
 
+const seeOther = (location: string, headers: Record<string, string> = {}) =>
+  new Response(null, {
+    status: 303,
+    headers: { Location: location, "Cache-Control": "no-store", ...headers },
+  });
+
 export class LoginPages {
   private standaloneServer?: Bun.Server<ViewerData>;
 
@@ -118,6 +125,30 @@ export class LoginPages {
     this.standaloneServer = undefined;
   }
 
+  /** The site's login as a step of approving a client, who has typed the approval code if one is needed. */
+  siteLogin(m: Manifest, origin: string): SiteLogin {
+    return {
+      siteName: m.site.name,
+      view: this.logins.view,
+      start: async (returnTo) => {
+        const { run, ticket } = await this.logins.link(m, { returnTo, reuse: true });
+        const response =
+          run.view === "stream" ? this.unlock(run, ticket, origin) : seeOther(`/login/${ticket}`);
+        return { run, response };
+      },
+    };
+  }
+
+  /** Start the run and let this browser watch and drive it. */
+  private unlock(run: LoginRun, ticket: string, origin: string): Response {
+    const key = this.logins.issueViewerKey(run);
+    this.logins.begin(run);
+    const secure = origin.startsWith("https:") ? "; Secure" : "";
+    return seeOther(`/login/${ticket}`, {
+      "Set-Cookie": `${COOKIE}=${key}; Path=/login/${ticket}; HttpOnly; SameSite=Strict; Max-Age=${Math.ceil((run.expiresAt - Date.now()) / 1000)}${secure}`,
+    });
+  }
+
   /** /login/<ticket>, /login/<ticket>/ws. `origin` is this server's own origin. */
   async handle(
     req: Request,
@@ -144,6 +175,8 @@ export class LoginPages {
     }
 
     const site = run.manifest.site.name;
+    const returnTo = this.logins.returnTo(ticket);
+    if (returnTo && (run.state === "done" || run.state === "failed")) return seeOther(returnTo);
     if (run.state === "done")
       return this.page(
         `Signed in to ${site}`,
@@ -161,7 +194,7 @@ export class LoginPages {
       // The page reloads itself until the login is over: no script needed.
       return this.page(
         `Log in to ${site}`,
-        `<h1>Log in to ${escapeHtml(site)}</h1><p>A browser window opened on this computer at the ${escapeHtml(site)} login page. Log in there (or solve the security check); this page updates when you are done.</p>`,
+        `<h1>Log in to ${escapeHtml(site)}</h1><p>A browser window opens on this computer at the ${escapeHtml(site)} login page. Log in there (or solve the security check); this page updates when you are done.</p>`,
         200,
         { Refresh: "2" },
       );
@@ -176,17 +209,7 @@ export class LoginPages {
           site,
           "That approval code is wrong. Check where mcp-anything is running.",
         );
-      const key = this.logins.issueViewerKey(run);
-      this.logins.begin(run);
-      const secure = origin.startsWith("https:") ? "; Secure" : "";
-      return new Response(null, {
-        status: 303,
-        headers: {
-          Location: `/login/${ticket}`,
-          "Set-Cookie": `${COOKIE}=${key}; Path=/login/${ticket}; HttpOnly; SameSite=Strict; Max-Age=${Math.ceil((run.expiresAt - Date.now()) / 1000)}${secure}`,
-          "Cache-Control": "no-store",
-        },
-      });
+      return this.unlock(run, ticket, origin);
     }
     if (req.method !== "GET") return new Response("Method not allowed", { status: 405 });
     if (!this.logins.isViewer(run, cookie(req, COOKIE))) return this.codePage(site);
@@ -308,7 +331,7 @@ ws.onopen = () => { state.textContent = "Log in below. Tap or click the page, th
 ws.onmessage = (e) => {
   const m = JSON.parse(e.data);
   if (m.type === "frame") { img.src = "data:image/jpeg;base64," + m.data; if (m.metadata) meta = m.metadata; }
-  if (m.type === "done") { done = true; img.remove(); state.textContent = m.ok ? "Signed in. You can close this tab and go back to your chat." : "The login did not finish. Ask your assistant for a new link."; }
+  if (m.type === "done") { done = true; location.reload(); }
 };
 ws.onclose = () => { if (!done) state.textContent = "The connection to the login browser closed. Reload this page to reconnect."; };
 const pos = (e) => { const r = img.getBoundingClientRect(); return { x: Math.round((e.clientX - r.left) * meta.deviceWidth / r.width), y: Math.round((e.clientY - r.top) * meta.deviceHeight / r.height) }; };

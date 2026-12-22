@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.7.0 — 2026-12-22
 
 Finished site packages no longer need agent-browser.
 
@@ -11,7 +11,7 @@ Finished site packages no longer need agent-browser.
 - **Changed:** two servers for the same site each run their own Chrome; they used to share one.
 - **`doctor`** checks that Chrome starts. In a site package, a missing agent-browser is not a failure.
 - **API:** `runtime` and `Sessions` take the new `ChromeBrowser`; `AgentBrowser` stays for the builder's probe.
-- **Compiled site packages:** `bun run compile` in a new site package builds `dist/<bin>`, one native executable (about 70 MB, for the platform you build on) that runs without Bun or `node_modules`. On an Apple silicon Mac its server starts in 19 ms instead of 73 ms and uses 36 MB of memory instead of 69 MB. Its `install` points the client at the executable. It needs only Chrome ([ADR 0032](docs/decisions/0032-site-packages-compile-to-one-executable.md)).
+- **Compiled site packages:** `bun run compile` in a new site package builds `dist/<bin>`, one native executable (about 70 MB, for the platform you build on) that runs without Bun or `node_modules`. On an Apple silicon Mac its server starts in 19 ms instead of 73 ms and uses 36 MB of memory instead of 69 MB. Its `install` points the client at the executable. On macOS, choose **Always Allow** when the keychain asks about a new build. It needs only Chrome ([ADR 0032](docs/decisions/0032-site-packages-compile-to-one-executable.md)).
 - **Breaking:** Bun 1.5 or newer is required (`bun upgrade`); `doctor` fails on an older one.
 
 ## 0.6.0 — 2026-12-22

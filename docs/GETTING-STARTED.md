@@ -92,7 +92,9 @@ bun run compile
 ./dist/mcp-news-ycombinator-com install --client claude-code
 ```
 
-It runs only on the kind of machine you built it on, and needs only Chrome installed there. Compile again after the manifest changes, and run `install` again if you move the file.
+It runs only on the kind of machine you built it on, and needs only Chrome installed there. On macOS, the first run asks whether the file may read `mcp-anything` from your keychain: choose **Always Allow**. macOS asks again after each new build.
+
+Compile again after the manifest changes, and run `install` again if you move the file.
 
 Options for `mcp-anything <url>`:
 
@@ -147,6 +149,7 @@ When a tool needs you to log in, it gives a login link. On the server's own mach
 | A tool is missing from your client | It is `unverified` or `failing`. | `sites`, then `eval`. |
 | `doctor`: no Chrome found | Tools run in an installed Chrome-based browser. | Install Google Chrome, or set `MCPA_CHROME_BIN` to the browser's executable. |
 | `doctor`: agent-browser not found or too old | Only building or repairing a site needs it. | `npm i -g agent-browser@latest` |
+| "waiting for your computer's keychain", or a compiled package does not start | macOS wants your permission before a new executable reads the key of your saved logins. | Choose **Always Allow** in the macOS dialog. |
 | `doctor`: plaintext browser state | A login was saved without encryption. | Delete the file it names, then `login` again. |
 | `login --from dia` hangs | Dia is waiting for you to allow the debugging connection, or the screen is locked. | Unlock the screen and accept the prompt in Dia. |
 | A Google login import does not take | Google ignores imported cookies in some cases. | Use `login` with a window, or keep the tools read-only. |

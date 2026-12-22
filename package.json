@@ -1,6 +1,6 @@
 {
   "name": "@cuongtran001/mcp-anything",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Turn any website into your own MCP server through your own logged-in browser session: the engine, CLI and builder behind mcp-anything site packages.",
   "license": "Apache-2.0",
   "type": "module",

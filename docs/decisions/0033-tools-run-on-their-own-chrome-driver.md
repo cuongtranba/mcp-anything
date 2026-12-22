@@ -26,6 +26,7 @@ The runtime uses a small part of agent-browser: open, evaluate, find, click, fil
 ## Consequences
 
 - A compiled site package needs a Chrome-based browser and nothing else.
+- On macOS each newly compiled executable must be allowed once to read the state key from the keychain, because it is a different program from `bun`.
 - Calls no longer start a process per command. Against the previous commit on one machine (`bun run bench:ab`, 2026-12-22, macOS arm64, medians): cold read 1250 → 364 ms, warm request read 14.6 → 1.7 ms, UI read 297 → 13 ms.
 - Two servers for the same site no longer share a browser. Each has its own Chrome and memory, and the last one to save its cookies wins.
 - While a browser runs, its temporary profile holds that site's cookies on disk, readable only by the user, as it did under agent-browser.

@@ -18,6 +18,15 @@ export async function getStateKey(): Promise<{ key: string; source: KeySource }>
       throw new McpaError("KEY_UNAVAILABLE", "MCPA_STATE_KEY must be 64 hex characters");
     return { key: fromEnv.toLowerCase(), source: "env" };
   }
+  // macOS asks the user before a program it has not seen (each new compiled site package) may read
+  // the key, and the read waits for the answer.
+  const waiting = setTimeout(
+    () =>
+      console.error(
+        'mcp-anything: waiting for your computer\'s keychain. If it asks for access to "mcp-anything", choose Always Allow.',
+      ),
+    2000,
+  );
   try {
     const existing = await Bun.secrets.get({ service: SERVICE, name: NAME });
     if (existing && HEX64.test(existing)) return { key: existing, source: "keychain" };
@@ -29,5 +38,7 @@ export async function getStateKey(): Promise<{ key: string; source: KeySource }>
       "KEY_UNAVAILABLE",
       `OS keychain unavailable (${(e as Error).message}). Set MCPA_STATE_KEY to a 64-hex-character key instead.`,
     );
+  } finally {
+    clearTimeout(waiting);
   }
 }

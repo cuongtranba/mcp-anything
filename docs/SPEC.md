@@ -524,7 +524,7 @@ mcp-anything is the engine and the template; each site is a **site package** in 
 - `login`, `logout`, `eval`, `sites`, `report` and `doctor` take no site argument. There is no `trust`.
 - Saved sessions, eval status and reports stay in `~/.mcp-anything`, keyed by site id, so a login made by one entry point works for the others.
 - With `--builder`, `builder_write` writes `<dir>/manifest.json` and refuses a manifest whose id differs from the one already there.
-- **Compiled:** `bun run compile` builds `dist/<bin>`, one native executable for the current platform with the manifest inside ([0032](decisions/0032-site-packages-compile-to-one-executable.md)). It takes the same commands and needs an installed Chrome, but not agent-browser, Bun or `node_modules` ([0033](decisions/0033-tools-run-on-their-own-chrome-driver.md)). Its `install` registers the executable's own path, and it refuses `serve --builder`.
+- **Compiled:** `bun run compile` builds `dist/<bin>`, one native executable for the current platform with the manifest inside ([0032](decisions/0032-site-packages-compile-to-one-executable.md)). It takes the same commands and needs an installed Chrome, but not agent-browser, Bun or `node_modules` ([0033](decisions/0033-tools-run-on-their-own-chrome-driver.md)). Its `install` registers the executable's own path, and it refuses `serve --builder`. On macOS the keychain asks the user before each new executable reads the state key, so `install` reads it once while the user is at the terminal, and any command that waits for the keychain says so on stderr.
 
 ### 14.3 `mcp-anything <url>`
 

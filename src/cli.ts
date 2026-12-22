@@ -1,5 +1,6 @@
 #!/usr/bin/env bun
 import { join } from "node:path";
+import { getStateKey } from "./auth/keys.ts";
 import { prepareReport } from "./debug/assemble.ts";
 import { executeFiling, planFiling, REPO } from "./debug/filing.ts";
 import { runDoctor } from "./doctor.ts";
@@ -299,6 +300,9 @@ async function install(argv: string[], scope?: SiteScope): Promise<number> {
       console.log(r.message);
     }
     if (flag(argv, "--skill")) console.log((await installSkill()).message);
+    // macOS asks once per executable before it may read the key: better now than when a client
+    // starts the server with nobody watching. doctor explains a missing keychain.
+    if (Bun.isStandaloneExecutable) await getStateKey().catch(() => undefined);
     console.log(`\nNext: ${bin} doctor, then restart the client.`);
     return 0;
   } catch (e) {

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Builder skill:** four lessons from adding group and post search to `mcp-facebook`: links that appear only on focus, lists that empty off-screen items, items a reader skips without an error, and pages that are empty when fetched.
+
 ## 0.7.0 — 2026-12-22
 
 Finished site packages no longer need agent-browser.
